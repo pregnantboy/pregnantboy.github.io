@@ -2,81 +2,131 @@
 <html lang="en">
 
 <head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="google-site-verification" content="rotiQ8PwMPu1l2Voe_nPCYohAtWeqHvEgAbW-mLuGzQ" />
+  <meta name="description" content="Ian Chen. Tech lead and product manager at Open Government Products, Singapore.">
+  <meta name="author" content="Ian Chen">
+  <meta name="theme-color" content="#202124">
   <link rel="apple-touch-icon" sizes="180x180" href="/img/apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="96x96" href="/img/favicon-96x96.png">
   <link rel="icon" type="image/png" sizes="32x32" href="/img/favicon-32x32.png">
   <link rel="icon" type="image/png" sizes="16x16" href="/img/favicon-16x16.png">
-  <meta name="google-site-verification" content="rotiQ8PwMPu1l2Voe_nPCYohAtWeqHvEgAbW-mLuGzQ" />
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-  <meta name="description" content="">
-  <meta name="author" content="">
-  <meta name="theme-color" content="#000000">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="mobile-web-app-capable" content="yes">
-  <title>ian</title>
-  <link href="/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-  <link href="/vendor/animate/animate.css" rel="stylesheet">
-  <link href="/vendor/font-awesome/css/fontawesome-all.min.css" rel="stylesheet">
-  <link href="/css/main.css" rel="stylesheet">
+  <title>ianchen.xyz</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&family=VT323&display=swap" rel="stylesheet">
+  <link href="/pboy91/style.css" rel="stylesheet">
 </head>
 
-<body>
-  <div class="terminal-container col-12 overflow-x-hidden">
-    <terminal></terminal>
-  </div>
-  <div id="window">
-    <div class="window-header text-center" ondblclick="toggleWindow()">
-      <span style="width: 100%">
-        <div id="history" class="btn-group btn-group-toggle">
-          <button id="back" class="btn" onclick="goBack()">
-            <i class="far fa-angle-left"></i>
-          </button>
-          <button id="forward" class="btn" style="border-left: none" onclick="goForward()">
-            <i class="far fa-angle-right"></i>
-          </button>
+<body data-stage="error">
+  <!-- 1. A fake "site can't be reached" page -->
+  <main id="error" class="stage-error" aria-labelledby="err-title">
+    <div class="err-inner">
+      <svg class="err-icon" width="72" height="88" viewBox="0 0 18 22" shape-rendering="crispEdges" aria-hidden="true">
+        <path d="M0 0h12v1h1v1h1v1h1v1h1v1h1v1h1v16H0z" fill="#9aa0a6" />
+        <path d="M2 2h9v5h5v13H2z" fill="#202124" />
+        <path d="M12 1h1v1h1v1h1v1h1v1h1v1h-5z" fill="#202124" />
+        <rect x="13" y="2" width="1" height="1" fill="#9aa0a6" /><rect x="14" y="3" width="1" height="1" fill="#9aa0a6" /><rect x="15" y="4" width="1" height="1" fill="#9aa0a6" />
+        <rect x="5" y="9" width="1" height="2" fill="#9aa0a6" /><rect x="12" y="9" width="1" height="2" fill="#9aa0a6" />
+        <rect x="6" y="15" width="6" height="1" fill="#9aa0a6" /><rect x="5" y="16" width="1" height="1" fill="#9aa0a6" /><rect x="12" y="16" width="1" height="1" fill="#9aa0a6" />
+      </svg>
+      <h1 id="err-title" class="gl">This site can’t be reached</h1>
+      <p class="gl err-lead">Check if there is a typo in ianchen.xyz.</p>
+      <p class="gl err-code">DNS_PROBE_FINISHED_NXDOMAIN</p>
+      <div class="err-actions">
+        <button id="enter" class="enter-btn" type="button">Enter anyways</button>
+      </div>
+    </div>
+    <div class="noise" aria-hidden="true"></div>
+  </main>
+
+  <!-- 2. Boot: BIOS, then the pboy91 splash, which hangs -->
+  <section id="boot" class="stage-boot" aria-label="Starting pboy91">
+    <div class="bios" aria-hidden="true">
+      <div class="ln" style="--d: .1s; color: #fff">ChenBIOS v4.51, (C) 1991 Chen Systems Ltd. Mostly.</div>
+      <div class="ln gap" style="--d: .3s">Memory test: 640K OK (should be enough for anybody)</div>
+      <div class="ln" style="--d: .55s">Detecting projects ... kat, lololofi, splitdong</div>
+      <div class="ln" style="--d: .8s">Detecting archive ... pepo, fickle, vault, aed, bigtube, dmgify, minecraft-ai, interweb</div>
+      <div class="ln" style="--d: 1.05s">11 projects found. Bugs not checked.</div>
+      <div class="ln gap" style="--d: 1.35s; color: #fff">Starting pboy91<span class="cur">_</span></div>
+    </div>
+    <div class="splash" aria-hidden="true">
+      <div class="clouds"></div>
+      <div class="splash-main">
+        <div class="logo">
+          <div class="door-group">
+            <div class="trail" id="trail"></div>
+            <div class="door">
+              <div class="door-light"></div>
+              <div class="door-leaf">
+                <span style="--c: #f25022"></span><span style="--c: #7fba00"></span>
+                <span style="--c: #00a4ef"></span><span style="--c: #ffb900"></span>
+                <i class="knob"></i>
+              </div>
+            </div>
+          </div>
+          <div class="wordmark">
+            <div class="corp">Chen Corp<sup>®</sup></div>
+            <div class="name"><span>pboy</span><span class="ver">91</span></div>
+            <div class="tag">It works on my machine.</div>
+          </div>
         </div>
+      </div>
+      <div class="bar"><div class="sweep"></div><div class="freeze"></div></div>
+      <div class="whiteout"></div>
+    </div>
+  </section>
 
-        <span id="traffic-lights">
-          <span class="fa-stack fa-1x float-right window-header-buttons" onclick="closeWindow()">
-            <i class="fas fa-circle fa-stack-1x red-light"></i>
-            <i class="fa-inverse fas fa-times fa-stack-halfx"></i>
-          </span>
-          <span class="fa-stack fa-1x float-right window-header-buttons" onclick="expandWindow()">
-            <i class="fas fa-circle fa-stack-1x green-light"></i>
-            <i class="fa-inverse fas fa-plus fa-stack-halfx"></i>
-          </span>
-          <span class="fa-stack fa-1x float-right window-header-buttons" onclick="shrinkWindow()">
-            <i class="fas fa-circle fa-stack-1x yellow-light"></i>
-            <i class="fa-inverse fas fa-minus fa-stack-halfx"></i>
-          </span>
-        </span>
-        <button class="open-external-btn btn" onclick="openExternal()">
-          <i class="fal fa-external-link"></i>
-        </button>
-        <span id="window-title">
-          <img id="window-title-icon" src="/img/folder.svg"><span>Portfolio</span>
-        </span>
+  <!-- 3. The crash -->
+  <section id="bsod" class="stage-bsod" aria-labelledby="bsod-title">
+    <button id="bsod-btn" class="bsod-btn" type="button">
+      <span class="bsod-inner">
+        <span id="bsod-title" class="bsod-head"><span>pboy91</span></span>
+        <span class="bsod-p">A fatal exception 0E has occurred at 0028:C0FFEE95 in VXD IANSITE(01) + 00010E36. The current website will be terminated.</span>
+        <span class="bsod-l">*  Ian was too busy shipping side projects to finish this boot.</span>
+        <span class="bsod-l">*  Press any key to continue in Safe Mode, terminal only.</span>
+        <span class="bsod-l bsod-last">*  Press CTRL+ALT+DEL to restart your computer. You will lose any unsaved memes in all applications.</span>
+        <span class="bsod-any">Press any key to continue <span class="cur">_</span></span>
       </span>
-    </div>
-    <div class="window-body">
-    </div>
-  </div>
+    </button>
+  </section>
 
-  <!-- vendors -->
-	<script src="/js/google-analytics.js"></script>
-  <script src="/vendor/jquery/jquery.min.js"></script>
-  <script src="/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
-  <script src="/vendor/typed.js/typed.min.js"></script>
-  <script src="/vendor/async/async.min.js"></script>
-  <script src="/vendor/json2html/json2html.js"></script>
-  <script src="/vendor/json2html/jquery.json2html.js"></script>
-  <!-- user scripts -->
-  <script src="/js/cookies.js"></script>
-  <script src="/js/terminal.js"></script>
-  <script src="/js/window.js"></script>
-  <script src="/js/index.js"></script>
-  <script src="/portfolio/portfolio.js"></script>
+  <!-- 4. Safe mode terminal -->
+  <section id="term" class="stage-term" aria-label="PBOY-DOS Prompt">
+    <span class="corner tl" aria-hidden="true">Safe mode</span>
+    <span class="corner tr" aria-hidden="true">Safe mode</span>
+    <span class="corner bl" aria-hidden="true">Safe mode</span>
+    <span class="corner br" aria-hidden="true">Safe mode</span>
+    <div class="term-wrap">
+      <div class="win">
+        <div class="titlebar">
+          <span class="title-icon" aria-hidden="true">C:\</span>
+          <h1 class="title">PBOY-DOS Prompt</h1>
+          <span class="caption" aria-hidden="true"><i></i><i></i><i class="x"></i></span>
+        </div>
+        <div class="screen" id="screen">
+          <div class="screen-inner">
+            <div class="hi">pboy91 [Version 4.00.1991]</div>
+            <div>(C) Copyright Chen Corp 1991. Some rights reversed.</div>
+            <div class="mt">pboy91 could not start. Ian Chen is running in Safe Mode.</div>
+            <div>Tech lead and PM at Open Government Products, Singapore.</div>
+            <div class="mt hi">Available commands:</div>
+            <div id="cmd-list"></div>
+            <div class="mb">Type a command and press Enter.</div>
+            <div id="log" aria-live="polite"></div>
+            <form id="prompt" class="prompt" autocomplete="off">
+              <label for="cmd" class="hi">C:\IAN&gt;</label>
+              <input id="cmd" name="cmd" type="text" spellcheck="false" autocapitalize="off" autocorrect="off" enterkeyhint="go" aria-label="Command">
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <script src="/js/google-analytics.js"></script>
+  <script src="/pboy91/app.js"></script>
 </body>
 
 </html>
