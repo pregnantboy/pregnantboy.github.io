@@ -12,7 +12,7 @@
   var PROJECTS = [
     { file: "KAT", desc: "quit apps, free ports (macOS)", url: "https://kat.pboy.dev" },
     { file: "LOLOLOFI", desc: "lofi pomodoro timer", url: "https://lololo.fi" },
-    { file: "SPLITDONG", desc: "Splitwise as a Telegram Mini App", url: null },
+    { file: "SPLITDONG", desc: "Splitwise as a Telegram Mini App", url: "https://splitdong.vercel.app" },
     { file: "PEPO", desc: "shower water tracker", url: "/portfolio/pepo/" },
     { file: "FICKLE", desc: "ask friends, decide", url: "/portfolio/fickle/" },
     { file: "VAULT", desc: "team password manager", url: "/portfolio/vault/" },
