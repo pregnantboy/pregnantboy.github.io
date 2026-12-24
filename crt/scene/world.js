@@ -9,6 +9,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import * as TX from "./textures.js";
 import { createScreenMaterial } from "./screen.js";
+import { pilePose } from "./props.js";
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -174,7 +175,18 @@ export function buildWorld(cfg, { mobile = false, reduced = false, uiTexture }) 
   });
 
   const batch = new Batch();
-  const refs = { leds: {}, powerTargets: [], pickTargets: [] };
+  const refs = { leds: {}, powerTargets: [], pickTargets: [], occluders: [] };
+  // Invisible boxes that block picking (not added to the scene, never drawn).
+  const occluder = (w, h, d, matrix, name) => {
+    const o = new THREE.Mesh(track(new THREE.BoxGeometry(w, h, d)), track(new THREE.MeshBasicMaterial()));
+    o.matrixAutoUpdate = false;
+    o.matrix.copy(matrix);
+    o.matrixWorld.copy(matrix);
+    o.userData.occluder = true;
+    o.name = `occluder:${name}`;
+    refs.occluders.push(o);
+    return o;
+  };
 
   // =========================================================================
   // Room
@@ -226,10 +238,33 @@ export function buildWorld(cfg, { mobile = false, reduced = false, uiTexture }) 
     const slats = R.blindSlats;
     const bz = wz - 0.04;
     batch.add("blinds", new THREE.BoxGeometry(ww - 0.01, 0.03, 0.045), mat(cx, y1 - 0.02, bz), C.blinds);
+    // slats: one instanced mesh so the tilt can animate (props.js)
+    const slatGeo = track(new THREE.BoxGeometry(ww - 0.02, 0.0016, 0.032));
+    const slatMesh = new THREE.InstancedMesh(slatGeo, M.blinds, slats);
+    const slatY = [];
+    const sm = new THREE.Matrix4();
+    const slatColor = new THREE.Color(C.blinds);
     for (let i = 0; i < slats; i++) {
       const y = y1 - 0.05 - (i / slats) * (wh * R.blindDrop);
-      batch.add("blinds", new THREE.BoxGeometry(ww - 0.02, 0.0016, 0.032), mat(cx, y, bz, R.blindTilt, 0, 0), C.blinds);
+      slatY.push(y);
+      slatMesh.setMatrixAt(i, sm.compose(V(cx, y, bz), new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), R.blindTilt), V(1, 1, 1)));
+      slatMesh.setColorAt(i, slatColor);
     }
+    slatMesh.instanceMatrix.needsUpdate = true;
+    slatMesh.instanceColor.needsUpdate = true;
+    slatMesh.castShadow = true;
+    slatMesh.receiveShadow = true;
+    slatMesh.computeBoundingSphere();
+    slatMesh.name = "blind-slats";
+    slatMesh.userData.prop = "blinds";
+    root.add(slatMesh);
+    // invisible pick proxy over the opening, so clicks between slats count
+    const winProxy = new THREE.Mesh(track(new THREE.PlaneGeometry(ww, wh)), track(new THREE.MeshBasicMaterial()));
+    winProxy.position.set(cx, cy, bz);
+    winProxy.updateMatrixWorld(true);
+    winProxy.userData.prop = "blinds";
+    winProxy.name = "proxy:window";
+    refs.blinds = { mesh: slatMesh, y: slatY, x: cx, z: bz, proxy: winProxy };
     batch.add("blinds", new THREE.BoxGeometry(ww - 0.02, 0.012, 0.034), mat(cx, y1 - 0.05 - wh * R.blindDrop - 0.01, bz), C.blinds);
     // the city outside (emissive picture)
     const city = new THREE.Mesh(
@@ -262,6 +297,7 @@ export function buildWorld(cfg, { mobile = false, reduced = false, uiTexture }) 
     const D = cfg.deskSlab;
     const top = new THREE.BoxGeometry(D.w, D.t, D.d);
     batch.add("wood", top, mat(0, -D.t / 2, D.z), "#ffffff");
+    occluder(D.w, D.t, D.d, mat(0, -D.t / 2, D.z), "desk");
     batch.add("wood", new THREE.BoxGeometry(0.03, -R.floorY - D.t, D.d - 0.08), mat(-D.w / 2 + 0.03, (R.floorY - D.t) / 2, D.z), "#9a8a7a");
     batch.add("wood", new THREE.BoxGeometry(0.03, -R.floorY - D.t, D.d - 0.08), mat(D.w / 2 - 0.03, (R.floorY - D.t) / 2, D.z), "#9a8a7a");
     batch.add("wood", new THREE.BoxGeometry(D.w - 0.1, 0.07, 0.02), mat(0, -D.t - 0.035, D.z + D.d / 2 - 0.04), "#7a6a5a");
@@ -274,13 +310,14 @@ export function buildWorld(cfg, { mobile = false, reduced = false, uiTexture }) 
   const FZ = K.z + K.d / 2 + 0.02; // front face of the front panel
   {
     batch.add("beige", new RoundedBoxGeometry(K.w, K.h, K.d, 3, 0.01), mat(0, K.h / 2, K.z), C.case);
+    occluder(K.w, K.h, FZ - (K.z - K.d / 2), mat(0, K.h / 2, (FZ + K.z - K.d / 2) / 2), "case");
     batch.add("beige", new RoundedBoxGeometry(K.w + 0.004, K.h + 0.002, 0.024, 3, 0.008), mat(0, K.h / 2, FZ - 0.012), C.casePanel);
     // 5.25" blank bay cover with a seam
     batch.add("beige", new RoundedBoxGeometry(0.15, 0.042, 0.006, 2, 0.002), mat(-0.07, 0.097, FZ), C.case);
     batch.add("black", new THREE.BoxGeometry(0.15, 0.0012, 0.002), mat(-0.07, 0.0755, FZ + 0.001), "#1a1a1a");
     // 3.5" floppy drive
     batch.add("beige", new RoundedBoxGeometry(0.11, 0.03, 0.006, 2, 0.002), mat(-0.085, 0.046, FZ), C.caseDrive);
-    batch.add("black", new RoundedBoxGeometry(0.086, 0.0065, 0.006, 2, 0.002), mat(-0.092, 0.05, FZ + 0.0015), "#080808");
+    batch.add("black", new RoundedBoxGeometry(0.095, 0.0065, 0.006, 2, 0.002), mat(-0.092, 0.05, FZ + 0.0015), "#080808");
     batch.add("darkPlastic", new RoundedBoxGeometry(0.015, 0.0075, 0.008, 2, 0.002), mat(-0.047, 0.039, FZ + 0.002), C.greyKey);
     // vents
     for (let i = 0; i < 9; i++) {
@@ -339,6 +376,10 @@ export function buildWorld(cfg, { mobile = false, reduced = false, uiTexture }) 
   refs.leds.hdd = [makeLed("hdd", C.ledAmber, 0.12, 0.088, FZ + 0.001)];
   refs.leds.turbo = [makeLed("turbo", C.ledYellow, 0.144, 0.088, FZ + 0.001)];
   refs.mhz = mhz;
+  // floppy drive activity LED, left of the eject button
+  refs.leds.floppy = [makeLed("floppy", C.ledGreen, -0.128, 0.039, FZ + 0.0035, [0, 0, 0], track(new THREE.BoxGeometry(0.005, 0.0022, 0.002)))];
+  // where a floppy sits once inserted (centre of the disk), and the slot mouth
+  refs.floppySlot = { x: -0.092, y: 0.05, front: FZ + 0.0045 };
 
   // =========================================================================
   // Monitor
@@ -363,6 +404,7 @@ export function buildWorld(cfg, { mobile = false, reduced = false, uiTexture }) 
       p.setY(i, p.getY(i) * sy - (1 - sy) * bh * 0.32);
     }
     batch.add("beige", back, at(monF, 0, -0.004, -MO.bezelDepth - MO.backDepth / 2 + 0.012), C.monitorBack);
+    occluder(bw * 0.9, bh * 0.8, MO.backDepth * 0.9, at(monF, 0, -0.01, -MO.bezelDepth - MO.backDepth / 2), "monitor");
     // vents on top of the back
     for (let i = 0; i < 7; i++) {
       const z = -MO.bezelDepth - 0.06 - i * 0.022;
@@ -416,6 +458,28 @@ export function buildWorld(cfg, { mobile = false, reduced = false, uiTexture }) 
     const mled = makeLed("monitor", C.ledGreen, 0, 0, 0);
     mled.applyMatrix4(at(monF, MO.bezelW / 2 - 0.07, -MO.bezelH / 2 + 0.026, 0.001));
     refs.leds.power.push(mled);
+
+    // degauss button: small round push button with its name printed below
+    const dg = cfg.degauss;
+    const dbtn = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.0046, 0.0048, 0.008, 20)),
+      std({ color: C.greyKey, roughness: 0.5, emissive: "#000000" }),
+    );
+    dbtn.rotation.x = Math.PI / 2;
+    dbtn.applyMatrix4(at(monF, dg.x, -MO.bezelH / 2 + dg.y, 0.0015));
+    dbtn.userData.restZ = dbtn.position.z;
+    dbtn.userData.prop = "degauss";
+    dbtn.castShadow = true;
+    dbtn.name = "degauss-button";
+    root.add(dbtn);
+    const dlabel = new THREE.Mesh(
+      track(new THREE.PlaneGeometry(0.024, 0.0045)),
+      track(new THREE.MeshStandardMaterial({ map: track(TX.printTexture("DEGAUSS")), transparent: true, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -1 })),
+    );
+    dlabel.applyMatrix4(at(monF, dg.x, -MO.bezelH / 2 + dg.y - 0.009, 0.0006));
+    dlabel.name = "degauss-label";
+    root.add(dlabel);
+    refs.degauss = dbtn;
 
     // brand badge
     const badge = new THREE.Mesh(track(new THREE.PlaneGeometry(0.075, 0.014)), track(new THREE.MeshStandardMaterial({ map: tex.monBadge, roughness: 0.35, metalness: 0.3 })));
@@ -475,6 +539,7 @@ export function buildWorld(cfg, { mobile = false, reduced = false, uiTexture }) 
   const kbF = mat(KB.x, 0, KB.z, KB.tilt, KB.yaw, 0);
   {
     batch.add("beige", new RoundedBoxGeometry(KB.w, 0.026, KB.d, 3, 0.008), at(kbF, 0, 0.016, 0), C.keyboard);
+    occluder(KB.w, 0.045, KB.d, at(kbF, 0, 0.022, 0), "keyboard");
     // a lip around the key well
     batch.add("beige", new RoundedBoxGeometry(KB.w - 0.012, 0.006, KB.d - 0.03, 2, 0.003), at(kbF, 0, 0.028, -0.006), C.keyboardWell);
 
@@ -538,6 +603,33 @@ export function buildWorld(cfg, { mobile = false, reduced = false, uiTexture }) 
     root.add(inst);
     refs.keycaps = inst;
 
+    // KeyboardEvent.code for every cap, in the order the rows were laid out
+    const F = (a, b, pre = "") => Array.from({ length: b - a + 1 }, (_, i) => pre + (a + i));
+    const K_ = (str) => [...str].map((ch) => "Key" + ch);
+    const codes = [
+      "Escape", ...F(1, 12, "F"), "PrintScreen", "ScrollLock", "Pause",
+      "Backquote", ...F(1, 9, "Digit"), "Digit0", "Minus", "Equal", "Backspace", "Insert", "Home", "PageUp",
+      "NumLock", "NumpadDivide", "NumpadMultiply", "NumpadSubtract",
+      "Tab", ...K_("QWERTYUIOP"), "BracketLeft", "BracketRight", "Backslash", "Delete", "End", "PageDown",
+      "Numpad7", "Numpad8", "Numpad9", "NumpadAdd",
+      "CapsLock", ...K_("ASDFGHJKL"), "Semicolon", "Quote", "Enter", "Numpad4", "Numpad5", "Numpad6",
+      "ShiftLeft", ...K_("ZXCVBNM"), "Comma", "Period", "Slash", "ShiftRight", "ArrowUp",
+      "Numpad1", "Numpad2", "Numpad3", "NumpadEnter",
+      "ControlLeft", "AltLeft", "Space", "AltRight", "ControlRight", "ArrowLeft", "ArrowDown", "ArrowRight",
+      "Numpad0", "NumpadDecimal",
+    ];
+    if (codes.length !== keys.length) throw new Error(`world: ${codes.length} key codes for ${keys.length} caps`);
+    const index = new Map(codes.map((c, i) => [c, i]));
+    const alias = { MetaLeft: "AltLeft", MetaRight: "AltRight", OSLeft: "AltLeft", OSRight: "AltRight", ContextMenu: "ControlRight", IntlBackslash: "ShiftLeft" };
+    for (const [a, b] of Object.entries(alias)) index.set(a, index.get(b));
+    refs.keyboard = {
+      mesh: inst,
+      base: inst.instanceMatrix.array.slice(),
+      index,
+      letters: codes.map((c, i) => (/^Key[A-Z]$/.test(c) ? i : -1)).filter((i) => i >= 0),
+      down: V(0, -1, 0).applyMatrix4(new THREE.Matrix4().extractRotation(kbF)).normalize(),
+    };
+
     // lock LEDs above the numpad
     const kled = track(new THREE.BoxGeometry(0.004, 0.0015, 0.003));
     refs.leds.power.push(makeLed("numlock", C.ledGreen, 0, 0, 0, [0, 0, 0], kled));
@@ -558,6 +650,7 @@ export function buildWorld(cfg, { mobile = false, reduced = false, uiTexture }) 
     const [px, pz] = P.mousePad;
     batch.add("fabric", new RoundedBoxGeometry(0.23, 0.004, 0.19, 2, 0.012), mat(px, 0.002, pz, 0, -0.06, 0), C.mousePad);
     const [mx, mz] = P.mouse;
+    // the mouse is its own mesh so it can follow the OS cursor (props.js)
     const mg = new RoundedBoxGeometry(0.058, 0.034, 0.1, 4, 0.017);
     const p = mg.attributes.position;
     for (let i = 0; i < p.count; i++) {
@@ -567,19 +660,66 @@ export function buildWorld(cfg, { mobile = false, reduced = false, uiTexture }) 
         p.setY(i, y * Math.max(0.38, 1 - zn * zn));
       }
     }
-    batch.add("beige", mg, mat(mx, 0.0215, mz, 0, 0.1, 0), C.mouse);
+    const mb = new Batch();
+    mb.add("beige", mg, mat(0, 0.0215, 0, 0, 0.1, 0), C.mouse);
     // button split
-    batch.add("black", new THREE.BoxGeometry(0.0012, 0.004, 0.03), mat(mx + 0.002, 0.0285, mz + 0.03, -0.25, 0.1, 0), "#3a352c");
-    // cable to the back of the case
+    mb.add("beige", new THREE.BoxGeometry(0.0012, 0.004, 0.03), mat(0.002, 0.0285, 0.03, -0.25, 0.1, 0), "#3a352c");
+    const [mouse] = mb.build(M);
+    track(mouse.geometry);
+    mouse.name = "mouse";
+    mouse.matrixAutoUpdate = true;
+    mouse.position.set(mx, 0, mz);
+    root.add(mouse);
+    // cable: a static run from an anchor on the desk to the back of the case,
+    // plus a short tail from the mouse to the anchor that is rebuilt when it moves
+    const anchor = V(0.4, 0.003, 0.06);
     const curve = new THREE.CatmullRomCurve3([
-      V(mx - 0.004, 0.012, mz - 0.05),
-      V(mx - 0.01, 0.006, mz - 0.1),
-      V(mx - 0.04, 0.003, mz - 0.2),
-      V(0.28, 0.003, -0.22),
+      anchor,
+      V(0.43, 0.003, -0.12),
+      V(0.37, 0.003, -0.3),
       V(0.2, 0.01, K.z - K.d / 2 - 0.04),
       V(0.12, 0.05, K.z - K.d / 2 - 0.01),
     ]);
     batch.add("cable", new THREE.TubeGeometry(curve, 64, 0.0022, 6), new THREE.Matrix4(), C.cable);
+    const TAIL_SEG = 20;
+    const tailPts = [V(), V(), V(), anchor.clone()];
+    const tailCurve = new THREE.CatmullRomCurve3(tailPts);
+    const back = V();
+    const placeTail = (x, y, z, ry) => {
+      back.set(-0.004, 0.012, -0.05).applyAxisAngle(V(0, 1, 0), 0.1 + ry).add(V(x, y, z));
+      tailPts[0].copy(back);
+      tailPts[1].set(back.x - 0.004, 0.006 + y * 0.5, back.z - 0.035);
+      tailPts[2].lerpVectors(tailPts[1], anchor, 0.5).setY(0.003);
+      return new THREE.TubeGeometry(tailCurve, TAIL_SEG, 0.0022, 6);
+    };
+    const cableColor = new THREE.Color(C.cable);
+    const tailGeo = placeTail(mx, 0, mz, 0);
+    {
+      const n = tailGeo.attributes.position.count;
+      const col = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) col.set([cableColor.r, cableColor.g, cableColor.b], i * 3);
+      tailGeo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+    }
+    const tail = new THREE.Mesh(track(tailGeo), M.cable);
+    tail.name = "mouse-cable-tail";
+    tail.castShadow = true;
+    tail.receiveShadow = true;
+    root.add(tail);
+    refs.mouse = {
+      mesh: mouse,
+      tail,
+      rest: V(mx, 0, mz),
+      /** Move the cable tail to follow the mouse at (x, y, z) with extra yaw ry. */
+      updateTail(x, y, z, ry) {
+        const g = placeTail(x, y, z, ry);
+        tail.geometry.attributes.position.array.set(g.attributes.position.array);
+        tail.geometry.attributes.normal.array.set(g.attributes.normal.array);
+        tail.geometry.attributes.position.needsUpdate = true;
+        tail.geometry.attributes.normal.needsUpdate = true;
+        tail.geometry.computeBoundingSphere();
+        g.dispose();
+      },
+    };
   }
 
   // keyboard cable
@@ -606,19 +746,46 @@ export function buildWorld(cfg, { mobile = false, reduced = false, uiTexture }) 
     batch.add("ceramic", new THREE.TorusGeometry(0.025, 0.0065, 10, 24, Math.PI), mat(x + 0.04, 0.05, z, 0, 0.6, -Math.PI / 2), C.mug);
     batch.add("ceramic", new THREE.CylinderGeometry(0.0345, 0.0345, 0.002, 32), mat(x, 0.075, z), C.coffee);
     batch.add("ceramic", new THREE.CylinderGeometry(0.0402, 0.0402, 0.016, 40, 1, true), mat(x, 0.07, z), C.mugBand);
+    // steam puffs, hidden until the mug is poked (props.js animates them)
+    const n = cfg.mug.puffs;
+    const sg = track(new THREE.BufferGeometry());
+    sg.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(n * 3), 3));
+    const sc = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) sc.set([0.85, 0.85, 0.85, 0], i * 4);
+    sg.setAttribute("color", new THREE.Float32BufferAttribute(sc, 4));
+    const steam = new THREE.Points(sg, track(new THREE.PointsMaterial({
+      map: track(TX.puffTexture()), vertexColors: true, transparent: true, depthWrite: false, size: 0.11, sizeAttenuation: true, // ~3 cm puffs
+    })));
+    steam.visible = false;
+    steam.frustumCulled = false;
+    steam.renderOrder = 3;
+    steam.name = "mug-steam";
+    root.add(steam);
+    refs.steam = steam;
   }
 
-  // floppy stack
+  // three labelled floppies, fanned so each label shows; each its own mesh
+  // (props.js flies them into the drive). Slot poses are computed there.
   {
-    const [x, z] = P.floppies;
-    const colors = ["#1c1c1e", "#284a86", "#2a2a2a", "#8a2c2c", "#d8d2c2"];
-    colors.forEach((col, i) => {
-      const y = 0.0017 + i * 0.0034;
-      const f = mat(x + Math.sin(i * 2.3) * 0.006, y, z + Math.cos(i * 1.7) * 0.005, 0, 0.25 + Math.sin(i * 3.1) * 0.12, 0);
-      batch.add("darkPlastic", new THREE.BoxGeometry(0.09, 0.0033, 0.094), f, col);
-      batch.add("metal", new THREE.BoxGeometry(0.05, 0.0036, 0.03), at(f, 0.006, 0, -0.032), "#b8bcc2");
-      batch.add("paper", new THREE.BoxGeometry(0.07, 0.0035, 0.044), at(f, 0, 0, 0.02), i === colors.length - 1 ? "#f4efe2" : "#ece6d6");
-    });
+    refs.floppies = [];
+    const geo = track(new THREE.BoxGeometry(0.09, 0.0033, 0.094));
+    // every face but the top samples the plain body colour at the texture's left margin
+    const uv = geo.attributes.uv;
+    for (let face = 0; face < 6; face++) {
+      if (face === 2) continue; // +y
+      for (let i = face * 4; i < face * 4 + 4; i++) uv.setXY(i, 0.012, 0.5);
+    }
+    for (const f of cfg.floppy.disks) {
+      const m = std({ map: track(TX.floppyTexture(f.text, f.body, f.stripe)), roughness: 0.45, emissive: "#000000" });
+      const mesh = new THREE.Mesh(geo, m);
+      mesh.name = `floppy:${f.id}`;
+      mesh.userData.prop = `floppy:${f.id}`;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      pilePose(cfg, refs.floppies.length, mesh.position, mesh.quaternion);
+      root.add(mesh);
+      refs.floppies.push({ id: f.id, label: f.label, mesh });
+    }
   }
 
   // desk lamp
@@ -649,15 +816,20 @@ export function buildWorld(cfg, { mobile = false, reduced = false, uiTexture }) 
     const inner = new THREE.Mesh(track(new THREE.CylinderGeometry(0.0255, 0.0735, shadeLen - 0.002, 40, 1, true)), shadeInner);
     inner.applyMatrix4(shadeM);
     inner.name = "lamp-shade-inner";
+    inner.userData.prop = "lamp";
     root.add(inner);
     const bulbPos = p2.clone().addScaledVector(dir, 0.05);
     const bulb = new THREE.Mesh(track(new THREE.SphereGeometry(0.019, 20, 14)), track(new THREE.MeshBasicMaterial({ color: hdr(C.lamp, cfg.lights.bulbGlow) })));
     bulb.position.copy(bulbPos);
     bulb.name = "lamp-bulb";
+    bulb.userData.prop = "lamp";
     root.add(bulb);
     lamp.bulbPos = bulbPos;
     lamp.target = target;
     lamp.head = p2;
+    lamp.bulb = bulb;
+    lamp.inner = inner;
+    lamp.metal = M.lampMetal;
   }
 
   // ---- contact shadows ------------------------------------------------------
@@ -673,20 +845,28 @@ export function buildWorld(cfg, { mobile = false, reduced = false, uiTexture }) 
       m.renderOrder = 1;
       m.name = "contact-shadow";
       root.add(m);
+      return m;
     };
     add("rect", K.w * 1.45, K.d * 1.45, 0, 0.0008, K.z, 0, 0.9);
     add("round", 0.3, 0.3, 0, K.h + 0.0008, MO.z - 0.17, 0, 0.55);
     add("rect", KB.w * 1.35, KB.d * 1.7, KB.x, 0.0008, KB.z, -KB.yaw, 0.7);
-    add("round", 0.09, 0.14, P.mouse[0], 0.0048, P.mouse[1], -0.1, 0.75);
+    refs.mouse.shadow = add("round", 0.09, 0.14, P.mouse[0], 0.0048, P.mouse[1], -0.1, 0.75);
     add("rect", 0.29, 0.25, P.mousePad[0], 0.0006, P.mousePad[1], 0.06, 0.35);
     add("round", 0.13, 0.13, P.mug[0], 0.0008, P.mug[1], 0, 0.8);
-    add("rect", 0.15, 0.15, P.floppies[0], 0.0008, P.floppies[1], -0.25, 0.6);
+    add("rect", 0.15, 0.2, P.floppies[0], 0.0008, P.floppies[1] + 0.03, -0.25, 0.55);
     add("round", 0.21, 0.21, P.lamp[0], 0.0008, P.lamp[1], 0, 0.8);
   }
 
   // ---- merge static parts ---------------------------------------------------
   for (const mesh of batch.build(M, { noShadow: ["fabric"] })) {
     root.add(mesh); // note: the wall casts shadows, which gates the window light to the opening
+    // the mug and the lamp are the only users of their materials: their merged
+    // meshes double as click targets (props.js)
+    if (mesh.name === "static:ceramic") {
+      mesh.userData.prop = "mug";
+      refs.mug = { mesh, base: V(P.mug[0], 0, P.mug[1]), radius: 0.039, top: 0.097, material: M.ceramic };
+    }
+    if (mesh.name === "static:lampMetal") mesh.userData.prop = "lamp";
   }
 
   // =========================================================================
@@ -750,6 +930,12 @@ export function buildWorld(cfg, { mobile = false, reduced = false, uiTexture }) 
   refs.lights = { hemi, lampSpot, winSpot, screenLight };
   refs.halo = halo;
   refs.lamp = lamp;
+
+  // everything the pointer can click besides the glass and power buttons
+  root.traverse((o) => {
+    if (o.userData.prop && o.isMesh) refs.pickTargets.push(o);
+  });
+  refs.pickTargets.push(refs.blinds.proxy, ...refs.occluders);
 
   // glass reflection uniforms: warm rim from the lamp side
   screenMat.uniforms.uRimDir.value.copy(lamp.head).sub(glassCenter).normalize();

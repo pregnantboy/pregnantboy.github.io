@@ -10,7 +10,7 @@ const coarse = matchMedia("(pointer: coarse)").matches;
 const mobile = coarse || Math.min(innerWidth, innerHeight) < 600;
 const BOOTED_KEY = "pboy91:booted";
 
-let os = null, scene = null, powered = false;
+let os = null, scene = null, powered = false, lastButton = 0;
 
 /* ---------- Plain version ---------- */
 function showPlain(focus = true) {
@@ -68,6 +68,15 @@ soundBtn.addEventListener("click", () => { audio.unlock(); audio.muted = !audio.
 syncSound();
 $("back").addEventListener("click", () => scene && scene.unfocus());
 
+/* ---------- Tooltip for things on the desk ---------- */
+const tip = $("tip");
+function showTip(label, x, y) {
+  if (!label) { tip.classList.remove("show"); return; }
+  tip.textContent = label;
+  tip.style.transform = `translate(${Math.round(x + 14)}px, ${Math.round(y + 18)}px)`;
+  tip.classList.add("show");
+}
+
 /* ---------- Power ---------- */
 function powerOn({ fast = false, silent = false } = {}) {
   if (powered) return;
@@ -98,11 +107,17 @@ function typingInOverlay(e) {
 }
 addEventListener("keydown", (e) => {
   if (!scene || body.classList.contains("plain-mode") || typingInOverlay(e)) return;
+  if (!e.repeat) scene.keyPress(e.code, true);
   if (!scene.focused || !powered) return;
   if (e.metaKey && e.key !== "Meta") return; // leave browser shortcuts alone
   os.key(e);
   if (e.key === "Escape" && !e.defaultPrevented) scene.unfocus();
   else if (e.key === " " || e.key.startsWith("Arrow") || e.key === "Backspace" || e.key === "Tab") e.preventDefault();
+});
+addEventListener("keyup", (e) => {
+  if (!scene || body.classList.contains("plain-mode") || typingInOverlay(e)) return;
+  scene.keyPress(e.code, false);
+  if (scene.focused && powered && os.keyUp) os.keyUp(e);
 });
 // Phones: the hidden input collects typed text for the on-screen DOS prompt.
 kbd.addEventListener("input", () => { if (kbd.value) { os.text(kbd.value); audio.key(); kbd.value = ""; } });
@@ -149,6 +164,16 @@ async function start() {
   layout();
   addEventListener("resize", layout);
 
+  // The game lives in its own module and plugs into the OS as an app.
+  const FLOPPY_ROUTES = { projects: "/projects", resume: "/resume", games: "/games" };
+  try {
+    const game = await import("./games/chencorp/game.js");
+    if (os.registerApp) {
+      os.registerApp({ id: game.META.id, title: game.META.title, route: game.META.route, icon: game.drawIcon, desktopIcon: true, factory: game.createGame });
+      FLOPPY_ROUTES.games = game.META.route;
+    }
+  } catch (err) { console.warn("Game not loaded:", err); }
+
   const { createScene } = await import("./scene/scene.js");
   scene = await createScene({
     container: $("stage"),
@@ -159,9 +184,20 @@ async function start() {
       powerButton: () => (powered ? powerOff() : powerOn()),
       screenPointer: (type, x, y) => {
         if (type === "down") audio.unlock();
-        os.pointer(type, x, y);
+        os.pointer(type, x, y, type === "move" ? 0 : lastButton);
+        scene && scene.setCursor(x, y);
       },
       screenLeave: () => os.pointer("leave", 0, 0),
+      // A disk from the desk: power on if needed, then open what it holds.
+      floppy: (id) => {
+        audio.unlock();
+        const route = FLOPPY_ROUTES[id];
+        if (route) os.open(route);
+        if (!powered) powerOn();
+        else if (!scene.focused) scene.focus();
+      },
+      hover: (label, x, y) => showTip(label, x, y),
+      sfx: (name) => { audio.unlock(); audio.sfx(name); },
       focusChanged: (f) => {
         body.classList.toggle("focused", f);
         if (!f) kbd.blur();
@@ -169,6 +205,10 @@ async function start() {
       },
     },
   });
+
+  // Remember which mouse button went down, for right-click menus on the screen.
+  $("stage").addEventListener("pointerdown", (e) => { lastButton = e.button; }, true);
+  $("stage").addEventListener("pointerleave", () => showTip(null));
 
   // Right click flags mines on the screen; keep the browser menu out of the way there.
   $("stage").addEventListener("contextmenu", (e) => e.preventDefault());

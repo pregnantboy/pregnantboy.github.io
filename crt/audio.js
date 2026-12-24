@@ -146,6 +146,34 @@ export const audio = {
       tone(t + d, "sine", f / 2, 0, 0.1, 0.05, 2.4 - i * 0.15);
     });
   },
+  // Short one-shot effects for the game and the room. Unknown names are ignored.
+  sfx(name) {
+    if (!ready()) return;
+    const t = ac.currentTime;
+    switch (name) {
+      case "shoot": noise(t, 0.08, "lowpass", 1800, 1, 0.35); tone(t, "square", 520, 140, 0.002, 0.12, 0.09, 2400); break;
+      case "hit": tone(t, "square", 300, 120, 0.002, 0.14, 0.08, 1800); break;
+      case "kill": tone(t, "square", 660, 80, 0.002, 0.14, 0.22, 2200); noise(t + 0.05, 0.12, "bandpass", 900, 2, 0.12); break;
+      case "hurt": tone(t, "sawtooth", 180, 90, 0.002, 0.18, 0.18, 900); break;
+      case "pickup": tone(t, "square", 880, 0, 0.002, 0.1, 0.06, 4000); tone(t + 0.06, "square", 1320, 0, 0.002, 0.1, 0.09, 4000); break;
+      case "door": noise(t, 0.45, "lowpass", 420, 1, 0.22, 0.04); tone(t, "sawtooth", 70, 55, 0.04, 0.06, 0.45, 300); break;
+      case "secret": [523, 659, 784, 1047].forEach((f, i) => tone(t + i * 0.07, "square", f, 0, 0.002, 0.08, 0.12, 3500)); break;
+      case "win": [392, 523, 659, 784, 1047].forEach((f, i) => tone(t + i * 0.11, "square", f, 0, 0.004, 0.09, 0.28, 3000)); break;
+      case "lose": [392, 330, 262, 196].forEach((f, i) => tone(t + i * 0.16, "triangle", f, 0, 0.004, 0.12, 0.35, 2000)); break;
+      case "step": noise(t, 0.04, "lowpass", 300, 1, 0.08); break;
+      case "click2": noise(t, 0.01, "bandpass", 4200, 2, 0.15); break;
+      case "drawer": noise(t, 0.25, "bandpass", 700, 1.5, 0.12, 0.03); break;
+      case "lamp": noise(t, 0.012, "highpass", 3000, 0.8, 0.3); tone(t + 0.005, "sine", 1800, 900, 0.001, 0.05, 0.03); break;
+      case "degauss": tone(t, "sawtooth", 50, 0, 0.02, 0.28, 0.9, 300); tone(t, "sine", 100, 60, 0.02, 0.2, 0.9); noise(t, 0.08, "lowpass", 400, 1, 0.3); break;
+      case "floppyIn":
+        noise(t, 0.06, "bandpass", 1600, 2, 0.18); tone(t + 0.05, "sine", 140, 70, 0.002, 0.25, 0.08);
+        for (let i = 0; i < 10; i++) tone(t + 0.25 + i * 0.012, "square", 160 + Math.random() * 30, 0, 0.001, 0.07, 0.008, 1200);
+        tone(t + 0.45, "square", 290, 0, 0.02, 0.03, 0.5, 700);
+        break;
+      default: break;
+    }
+  },
+
   error() {
     if (!ready()) return;
     const t = ac.currentTime;

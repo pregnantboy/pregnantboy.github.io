@@ -147,6 +147,7 @@ uniform float uReflZ;       // z of that plane (world)
 uniform float uReflStrength;
 uniform vec3 uRimDir;       // direction of the desk lamp, for a warm rim sheen
 uniform vec3 uRimColor;
+uniform float uDegauss;     // 0..1 degauss wobble + colour swirl (props.js drives it)
 
 varying vec2 vUv;
 varying vec3 vWorldPos;
@@ -173,11 +174,26 @@ void main() {
   vec2 cc = cuv * 2.0 - 1.0;
 
   // ---- raster content -----------------------------------------------------
-  vec2 ca = (cuv - 0.5) * dot(cc, cc) * uCA;
+  // degauss: the picture wobbles (sampling only; beam and edges stay put)
+  vec2 suv = cuv;
+  if (uDegauss > 0.0) {
+    float wob = uDegauss * (1.0 - uReduced);
+    suv += wob * vec2(
+      sin(cuv.y * 23.0 + uTime * 47.0) * 0.010 + sin(cuv.y * 6.0 - uTime * 13.0) * 0.012,
+      sin(cuv.x * 17.0 + uTime * 39.0) * 0.007);
+  }
+  vec2 ca = (suv - 0.5) * dot(cc, cc) * (uCA + uDegauss * 0.01);
   vec3 col;
-  col.r = texture2D(uUi, cuv + ca).r;
-  col.g = texture2D(uUi, cuv).g;
-  col.b = texture2D(uUi, cuv - ca).b;
+  col.r = texture2D(uUi, suv + ca).r;
+  col.g = texture2D(uUi, suv).g;
+  col.b = texture2D(uUi, suv - ca).b;
+  if (uDegauss > 0.0) {
+    // magnetised shadow mask: rainbow blotches swirling out from the middle
+    float ang = atan(cc.y, cc.x) * 2.0 + length(cc) * 7.0 - uTime * 9.0;
+    vec3 swirl = 0.5 + 0.5 * cos(ang + vec3(0.0, 2.094, 4.188));
+    float amt = uDegauss * (0.35 + 0.65 * smoothstep(0.1, 0.9, length(cc)));
+    col = mix(col, col * swirl * 1.9 + swirl * 0.06, amt * 0.8);
+  }
 
   // scanlines (one per two canvas rows), faded out before they alias
   float sl = cuv.y * uRes.y * 0.5;
@@ -291,6 +307,7 @@ export function createScreenMaterial(uiTexture, cfg, { glassW, glassH, reduced }
       uReflStrength: { value: cfg.reflStrength },
       uRimDir: { value: new THREE.Vector3(-1, 0.4, 0.2).normalize() },
       uRimColor: { value: new THREE.Color(cfg.rimColor) },
+      uDegauss: { value: 0 },
     },
     vertexShader: screenVertexShader,
     fragmentShader: screenFragmentShader,

@@ -467,3 +467,109 @@ export function powerIconTexture(size = 64) {
   ctx.stroke();
   return texFrom(c);
 }
+
+/**
+ * Top face of a 3.5" floppy (mapped onto the +y face of a box). Canvas top is
+ * the shutter edge (towards -z, the end that goes into the drive), the label
+ * sits on the front half and its text in the lower part, so it still shows
+ * when the disk is fanned under another one. The left margin (x < 3%) is plain
+ * body colour: the box's other faces sample it.
+ */
+export function floppyTexture(label, body = "#1c1c1e", stripe = "#d9483b", size = 512) {
+  const c = makeCanvas(size, size);
+  const ctx = c.getContext("2d");
+  const S = size;
+  ctx.fillStyle = body;
+  ctx.fillRect(0, 0, S, S);
+  // faint moulded edge
+  ctx.strokeStyle = "rgba(255,255,255,0.08)";
+  ctx.lineWidth = S * 0.012;
+  ctx.strokeRect(S * 0.03, S * 0.03, S * 0.94, S * 0.94);
+  // metal shutter with its window
+  const sx = S * 0.29;
+  const sw = S * 0.55;
+  const sh = S * 0.34;
+  const g = ctx.createLinearGradient(sx, 0, sx + sw, 0);
+  g.addColorStop(0, "#9ea3aa");
+  g.addColorStop(0.45, "#dfe2e6");
+  g.addColorStop(1, "#a7abb1");
+  ctx.fillStyle = g;
+  ctx.fillRect(sx, 0, sw, sh);
+  ctx.fillStyle = "rgba(20,20,22,0.85)";
+  ctx.fillRect(sx + sw * 0.56, S * 0.05, sw * 0.2, sh * 0.62);
+  ctx.fillStyle = "rgba(0,0,0,0.25)";
+  ctx.fillRect(sx, sh - S * 0.008, sw, S * 0.008);
+  // write-protect notch and the corner arrow
+  ctx.fillStyle = "rgba(0,0,0,0.45)";
+  ctx.fillRect(S * 0.06, S * 0.05, S * 0.07, S * 0.06);
+  ctx.beginPath();
+  ctx.moveTo(S * 0.9, S * 0.9);
+  ctx.lineTo(S * 0.95, S * 0.9);
+  ctx.lineTo(S * 0.925, S * 0.94);
+  ctx.fillStyle = "rgba(255,255,255,0.18)";
+  ctx.fill();
+  // paper label with a coloured band and ruled lines
+  const lx = S * 0.11;
+  const ly = S * 0.47;
+  const lw = S * 0.78;
+  const lh = S * 0.49;
+  ctx.fillStyle = "#f2ede0";
+  ctx.fillRect(lx, ly, lw, lh);
+  ctx.fillStyle = stripe;
+  ctx.fillRect(lx, ly, lw, lh * 0.12);
+  ctx.strokeStyle = "rgba(60,80,140,0.22)";
+  ctx.lineWidth = S * 0.004;
+  for (let i = 1; i < 5; i++) {
+    const y = ly + lh * (0.12 + i * 0.17);
+    ctx.beginPath();
+    ctx.moveTo(lx + lw * 0.05, y);
+    ctx.lineTo(lx + lw * 0.95, y);
+    ctx.stroke();
+  }
+  // the label text, as big as fits
+  ctx.fillStyle = "#1d2a6b";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  let fs = S * 0.15;
+  const font = (px) => `700 ${px}px "Pixelify Sans", "Arial Black", Arial, sans-serif`;
+  ctx.font = font(fs);
+  const mw = ctx.measureText(label).width;
+  if (mw > lw * 0.9) fs *= (lw * 0.9) / mw;
+  ctx.font = font(fs);
+  ctx.save();
+  ctx.translate(S * 0.5, ly + lh * 0.66);
+  ctx.rotate(-0.025);
+  ctx.fillText(label, 0, 0);
+  ctx.restore();
+  ctx.font = `400 ${S * 0.06}px "VT323", monospace`;
+  ctx.fillStyle = "rgba(29,42,107,0.75)";
+  ctx.fillText("1.44 MB", S * 0.5, ly + lh * 0.28);
+  return texFrom(c);
+}
+
+/** Tiny dark print on transparent, e.g. "DEGAUSS" under a bezel button. */
+export function printTexture(text, w = 256, h = 48) {
+  const c = makeCanvas(w, h);
+  const ctx = c.getContext("2d");
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = "rgba(70,62,48,0.85)";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = `700 ${Math.round(h * 0.7)}px "Pixelify Sans", Helvetica, Arial, sans-serif`;
+  ctx.fillText(text, w / 2, h / 2 + 1);
+  return texFrom(c);
+}
+
+/** Soft round puff for steam particles (white, alpha falls off). */
+export function puffTexture(size = 64) {
+  const c = makeCanvas(size, size);
+  const ctx = c.getContext("2d");
+  ctx.clearRect(0, 0, size, size);
+  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  g.addColorStop(0, "rgba(255,255,255,0.9)");
+  g.addColorStop(0.4, "rgba(255,255,255,0.35)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  return texFrom(c);
+}

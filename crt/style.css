@@ -52,6 +52,15 @@ body.focused .mark { opacity: 0; }
 body.focused .hud-actions .hud-btn { opacity: .6; }
 body.focused .hud-actions .hud-btn:hover { opacity: 1; }
 
+/* Tooltip for desk objects */
+.tip {
+  position: fixed; left: 0; top: 0; z-index: 6; pointer-events: none;
+  font-family: "VT323", monospace; font-size: 18px; color: var(--ink);
+  padding: 3px 8px; border-radius: 4px; background: rgba(6, 7, 11, .75); border: 1px solid rgba(233, 228, 216, .15);
+  opacity: 0; transition: opacity .15s; white-space: nowrap;
+}
+.tip.show { opacity: 1; }
+
 /* Loader */
 .loader { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; background: var(--bg); transition: opacity .8s; }
 body:not(.loading) .loader { opacity: 0; pointer-events: none; }

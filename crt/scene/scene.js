@@ -9,6 +9,7 @@ import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUnifo
 import { buildWorld } from "./world.js";
 import { glassToContent, contentToCanvas, beamAt } from "./screen.js";
 import { deskPose as fitDesk, seatPose as fitSeat, easeInOutCubic } from "./camera.js";
+import { createProps } from "./props.js";
 
 // ===========================================================================
 // CONFIG: every number worth tuning after seeing it rendered.
@@ -110,10 +111,36 @@ export const CONFIG = {
     mousePad: [0.42, 0.25],
     mouse: [0.43, 0.25],
     mug: [-0.37, 0.13],
-    floppies: [0.34, -0.06],
+    floppies: [0.315, -0.075], // centre of the fanned floppy pile
     lamp: [-0.6, -0.3],
     lampTarget: [-0.32, 0, 0.12],
   },
+
+  // ---- interactive props (props.js) ----------------------------------------
+  floppy: {
+    disks: [
+      // bottom to top of the pile at load
+      { id: "games", label: "Games disk", text: "GAMES", body: "#8a2c2c", stripe: "#f0b43c" },
+      { id: "resume", label: "Resume disk", text: "RESUME", body: "#284a86", stripe: "#3fa36b" },
+      { id: "projects", label: "Projects disk", text: "PROJECTS", body: "#1c1c1e", stripe: "#d9483b" },
+    ],
+    fan: [0.006, 0.03], // per level below the top: x, z offset (m) so lower labels peek out
+    yaw: [0.3, 0.12, 0.22], // yaw of each pile level, bottom to top
+    flyDur: 0.44, // pile to the drive mouth (s)
+    slideDur: 0.16, // into the slot (s)
+    ejectDur: 0.2,
+    returnDur: 0.5,
+    ejectAfter: 6, // seconds in the drive before it pops back out
+    readDur: 1.1, // drive LED flicker after inserting
+    c1: [0.04, 0.09, 0.3], // flight arc control points: pile end and drive end offsets (m)
+    c2: [0.16, 0.06, 0.1],
+  },
+  degauss: { x: 0.08, y: 0.026, dur: 1.1 },
+  lampToggle: { offHemi: 0.55, offEnv: 0.6, onTime: 0.09, offTime: 0.06 },
+  blindsToggle: { closedTilt: 1.38, dur: 0.55, stagger: 0.012, closedLight: 0.4 },
+  mouseFollow: { range: [0.06, 0.034], speed: 14, dip: 0.0016 },
+  mug: { wobble: 0.11, wobbleDur: 1.3, steamDur: 2.2, puffs: 10 },
+  hover: { emissive: "#ffdb9e", level: 0.12 },
 
   materials: { plasticBump: 0.35, plasterBump: 0.6 },
 
@@ -169,6 +196,7 @@ export const CONFIG = {
     shadowDesktop: 1024,
     shadowMobile: 512,
     slowFrameMs: 22,
+    shadowRefreshS: 1 / 30, // max shadow map refresh rate while props move
     slowWindowS: 1,
   },
 };
@@ -195,7 +223,10 @@ async function waitForFonts() {
 /**
  * @param {{ container: HTMLElement, uiCanvas: HTMLCanvasElement, reduced?: boolean, mobile?: boolean,
  *   hooks?: { powerButton?(): void, screenPointer?(type: string, x: number, y: number): void,
- *             screenLeave?(): void, focusChanged?(focused: boolean): void } }} opts
+ *             screenLeave?(): void, focusChanged?(focused: boolean): void,
+ *             floppy?(id: "projects" | "resume" | "games"): void,
+ *             hover?(label: string | null, x?: number, y?: number): void,
+ *             sfx?(name: string): void } }} opts
  */
 export async function createScene({ container, uiCanvas, reduced = false, mobile = false, hooks = {} }) {
   if (!container) throw new Error("createScene: container is required");
@@ -269,6 +300,7 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
   roomEnv.dispose?.();
   scene.environment = envTex;
   scene.environmentIntensity = CONFIG.lights.envIntensity;
+  const props = createProps(CONFIG, refs, { reduced, call, scene });
 
   const camera = new THREE.PerspectiveCamera(CONFIG.camera.fov, 1, CONFIG.camera.near, CONFIG.camera.far);
 
@@ -355,6 +387,7 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
 
   // ---- power, beam, LEDs ------------------------------------------------------
   const power = { on: false, t: 99 };
+  props.setPower(false);
   let beam = beamAt(false, 99, reduced);
   let hddOn = false;
   const ledLevel = (led, level) => led.material.color.copy(led.userData.color).multiplyScalar(level);
@@ -373,9 +406,10 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
     SU.uBeam.value.set(beam.bx, beam.by, beam.flash, beam.glow);
     SU.uBright.value = beam.bright;
     SU.uTime.value = elapsed;
+    SU.uDegauss.value = props.degaussLevel;
     const L = CONFIG.leds;
     for (const led of refs.leds.hdd) {
-      const lit = hddOn && power.on && Math.random() > 0.4;
+      const lit = (hddOn || props.reading) && power.on && Math.random() > 0.4;
       ledLevel(led, lit ? L.onLevel : L.offLevel);
     }
   }
@@ -459,7 +493,8 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
     camera.updateMatrixWorld();
     raycaster.setFromCamera(ndc, camera);
     const hits = raycaster.intersectObjects(refs.pickTargets, false);
-    return hits[0] || null;
+    const hit = hits.find((h) => h.object.visible !== false) || null;
+    return hit && !hit.object.userData.occluder ? hit : null;
   }
 
   function uvToCanvas(u, v) {
@@ -489,6 +524,32 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
   }
 
   const isPower = (o) => refs.powerTargets.includes(o);
+  let hoverProp = null; // interactive prop id under the pointer
+  let hoverLabel = null;
+  function setHover(label, e) {
+    if (label) {
+      hoverLabel = label;
+      call("hover", label, e.clientX, e.clientY);
+    } else if (hoverLabel) {
+      hoverLabel = null;
+      call("hover", null);
+    }
+  }
+  /** Hover state for a picked object outside the glass (power buttons and props). */
+  function hoverObject(obj, e) {
+    hovered = obj && isPower(obj) ? obj : null;
+    hoverProp = hovered ? null : props.idOf(obj);
+    props.hover(hoverProp);
+    const label = hovered ? "Power" : hoverProp ? props.labels[hoverProp] : null;
+    setHover(e.pointerType === "touch" ? null : label, e);
+    return !!(hovered || hoverProp);
+  }
+  function clearHover() {
+    hovered = null;
+    hoverProp = null;
+    props.hover(null);
+    setHover(null);
+  }
   let cursor = "";
   const setCursor = (c) => {
     if (c !== cursor) {
@@ -509,8 +570,8 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
     if (tweening()) return;
     const hit = pick();
     const obj = hit?.object || null;
-    hovered = obj && isPower(obj) ? obj : null;
     if (rig.mode === "focused") {
+      if (obj === glass || down?.kind === "screen") clearHover();
       if (obj === glass) {
         overGlass = true;
         const c = uvToCanvas(hit.uv.x, hit.uv.y);
@@ -526,10 +587,11 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
         setCursor("none");
       } else {
         leaveGlass();
-        setCursor(hovered ? "pointer" : "");
+        setCursor(hoverObject(obj, e) ? "pointer" : "");
       }
     } else {
-      setCursor(hovered || obj === glass ? "pointer" : "");
+      const over = hoverObject(obj, e);
+      setCursor(over || obj === glass ? "pointer" : "");
     }
   }
 
@@ -547,7 +609,13 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
       overGlass = true;
       if (e.pointerType !== "mouse") call("screenPointer", "move", c.x, c.y);
       call("screenPointer", "down", c.x, c.y);
+      props.mouseClick();
       down = { kind: "screen", id: e.pointerId, last: c };
+      e.preventDefault();
+    } else if (obj && props.idOf(obj)) {
+      const id = props.idOf(obj);
+      down = { kind: "prop", prop: id, x: e.clientX, y: e.clientY, id: e.pointerId };
+      props.hold(id);
       e.preventDefault();
     } else if (obj && isPower(obj)) {
       down = { kind: "power", obj, x: e.clientX, y: e.clientY, id: e.pointerId };
@@ -575,11 +643,15 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
       if (e.pointerType === "mouse" && hit?.object !== glass) leaveGlass();
       return;
     }
+    if (d.kind === "prop") props.hold(null);
     if (tweening()) return;
     const moved = Math.hypot(e.clientX - d.x, e.clientY - d.y) > 12;
     if (moved) return;
     const hit = pick();
-    if (d.kind === "power" && hit?.object === d.obj) {
+    if (d.kind === "prop" && props.idOf(hit?.object) === d.prop) {
+      props.activate(d.prop);
+      if (e.pointerType === "touch") setHover(null);
+    } else if (d.kind === "power" && hit?.object === d.obj) {
       call("powerButton");
     } else if (d.kind === "glass" && hit?.object === glass) {
       if (!power.on) call("powerButton");
@@ -595,12 +667,13 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
       } catch {}
     }
     down = null;
+    props.hold(null);
     leaveGlass();
   }
 
   function onLeave(e) {
     if (e.pointerType === "mouse" && down?.kind !== "screen") leaveGlass();
-    hovered = null;
+    clearHover();
     par.tx = 0;
     par.ty = 0;
   }
@@ -659,11 +732,13 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
   let slowAccum = 0;
   let lastNow = 0;
   let running = true;
+  let shadowDirty = false; // a shadow caster moved: refresh the (static) shadow maps, throttled
+  let shadowClock = 0;
 
   function tick(now) {
     if (!running) return;
     timer.update(now);
-    const dt = Math.min(timer.getDelta(), 0.1);
+    const dt = Math.max(0, Math.min(timer.getDelta(), 0.1));
     const raw = lastNow ? (now - lastNow) / 1000 : 0;
     lastNow = now;
     if (typeof document !== "undefined" && document.hidden) return;
@@ -685,6 +760,13 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
     updateBeam(dt);
     updateGlow(dt);
     updateButtons(dt);
+    if (props.update(dt)) shadowDirty = true;
+    shadowClock += dt;
+    if (shadowDirty && shadowClock >= CONFIG.perf.shadowRefreshS) {
+      renderer.shadowMap.needsUpdate = true;
+      shadowDirty = false;
+      shadowClock = 0;
+    }
 
     if (uiNeedsUpload) {
       uiTexture.needsUpdate = true;
@@ -735,10 +817,24 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
         uiChangedSinceSample = true;
         sampleClock = 1;
       }
+      props.setPower(on);
       applyLeds();
     },
     setLed(name, on) {
       if (name === "hdd") hddOn = !!on;
+      else if (name === "floppy") props.setFloppyLed(on);
+    },
+    /** Animate the 3D keycap for a KeyboardEvent.code (unknown codes press a letter key). */
+    keyPress(code, down) {
+      props.keyPress(code, down !== false);
+    },
+    /** OS cursor in canvas px: the desk mouse follows on its pad. */
+    setCursor(x, y) {
+      props.setCursor(x, y);
+    },
+    /** Wobble the picture and swirl the colours for about a second. */
+    degauss() {
+      props.degauss();
     },
     uiDirty() {
       uiNeedsUpload = true;
@@ -747,6 +843,7 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
     focus() {
       if (rig.mode === "focused" || rig.mode === "toFocus") return;
       setCursor("");
+      clearHover();
       startTween("toFocus");
     },
     unfocus() {
@@ -754,6 +851,7 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
       if (down?.kind === "screen") down = null;
       leaveGlass();
       setCursor("");
+      clearHover();
       const wasFocused = rig.mode === "focused";
       startTween("toDesk");
       if (wasFocused) call("focusChanged", false);
@@ -785,7 +883,7 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
       canvas.remove();
     },
     /** For tuning from the console: scene, camera, renderer, CONFIG. */
-    debug: { scene, camera, renderer, CONFIG, refs },
+    debug: { scene, camera, renderer, CONFIG, refs, props },
   };
   return api;
 }
