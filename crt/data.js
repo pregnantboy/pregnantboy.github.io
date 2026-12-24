@@ -2,8 +2,8 @@
 export const OWNER = {
   name: "Ian Chen",
   handle: "pboy",
-  role: "Tech lead and product manager at Open Government Products, Singapore.",
-  blurb: "By day I lead a product team at Open Government Products, building tools for the Singapore government. By night I make small apps for problems my friends and I keep having, mostly at 2am, mostly for fun.",
+  role: "Makes software. Some of it has users. I am most of them.",
+  blurb: "Interests include starting things.",
 };
 
 export const LINKS = {

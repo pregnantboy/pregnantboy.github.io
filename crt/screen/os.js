@@ -1528,7 +1528,7 @@ export class ScreenOS {
       onClick: () => { if (this.audio) { try { this.audio.muted = !this.audio.muted; } catch (e) { /* */ } } this.tip = null; this.sceneDirty = true; },
     });
     this.txt(clk, tx + ic + 14, by + bh / 2, fs, C.black);
-    this.hit(tx + ic + 10, by, cw + 10, bh, { id: 'tray:clock', tip: "My local time (Singapore)" });
+    this.hit(tx + ic + 10, by, cw + 10, bh, { id: 'tray:clock', tip: "My local time" });
 
     // window buttons
     const left = 3 + sw + 6, right = tx - 6;
@@ -2407,16 +2407,15 @@ export class ScreenOS {
     const O = this.OWNER;
     const name = O.name || 'Ian';
     const text = [
-      `Hi, I'm ${name}. Online I go by ${O.handle || 'pboy'}.`,
+      `${name.split(' ')[0]}. Makes software.`,
       '',
-      O.role || '',
+      'Some of it has users. I am most of them.',
       '',
-      O.blurb || '',
+      'Interests include starting things.',
       '',
-      "When I'm not leading the team at OGP, I'm probably shipping something small at 2am. The ones that made it are in My Projects.",
+      'The computer was not necessary.',
       '',
-      'Want the serious version? Open Resume.pdf.',
-      'Want to talk? Contact has my GitHub and LinkedIn.',
+      'There is a resume.',
     ].join('\n');
     const size = this.phone ? fs.mono : 19;
     this._scrollArea(w, 'text', r.x + B * 2, y + B * 2, r.w - B * 4, r.h - mh - B * 4, (x, y0, wd) => {
@@ -2651,7 +2650,7 @@ export class ScreenOS {
         P('');
         break;
       case 'about': case 'whoami':
-        P((O.name || 'Ian') + '. ' + (O.role || ''));
+        P((O.name || 'Ian').split(' ')[0] + '. ' + (O.role || ''));
         P(O.blurb || '');
         P('');
         break;
