@@ -187,6 +187,13 @@ async function start() {
 
 start().catch((err) => {
   console.warn("Falling back to the plain version:", err);
+  if (new URLSearchParams(location.search).has("debug")) {
+    const pre = document.createElement("pre");
+    const gl2 = !!document.createElement("canvas").getContext("webgl2");
+    pre.textContent = "webgl2: " + gl2 + "\n" + (err && (err.stack || err.message || String(err)));
+    pre.style.cssText = "white-space:pre-wrap;padding:16px;color:#ffb26a;font:12px monospace";
+    document.body.prepend(pre);
+  }
   body.classList.add("no-3d");
   showPlain(false);
 });
