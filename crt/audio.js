@@ -1,0 +1,155 @@
+// Every sound is synthesised with Web Audio. No sound files, nothing to license.
+// Muted until the visitor's first gesture; the mute choice is remembered.
+
+const KEY = "pboy91:muted";
+let ac = null, out = null, NOISE = null;
+let muted = false;
+try { muted = localStorage.getItem(KEY) === "1"; } catch (e) { /* private mode */ }
+const loops = [];
+const ledListeners = [];
+
+function ctx() {
+  if (!ac) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    ac = new AC();
+    out = ac.createGain();
+    out.gain.value = muted ? 0 : 0.5;
+    out.connect(ac.destination);
+    NOISE = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+    const d = NOISE.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  if (ac.state !== "running") ac.resume().catch(() => {});
+  return ac;
+}
+
+function env(g, t, a, p, d) {
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(p, t + a);
+  g.gain.exponentialRampToValueAtTime(1e-4, t + a + d);
+}
+
+function noise(t, d, type, f, q, p, a = 0.002) {
+  const s = ac.createBufferSource(), bf = ac.createBiquadFilter(), g = ac.createGain();
+  s.buffer = NOISE; s.loop = true;
+  bf.type = type; bf.frequency.value = f; bf.Q.value = q;
+  env(g, t, a, p, d);
+  s.connect(bf).connect(g).connect(out);
+  s.start(t, Math.random());
+  s.stop(t + a + d + 0.05);
+}
+
+function tone(t, type, f0, f1, a, p, d, lp) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(f0, t);
+  if (f1) o.frequency.exponentialRampToValueAtTime(f1, t + d);
+  env(g, t, a, p, d);
+  let n = o;
+  if (lp) { const f = ac.createBiquadFilter(); f.frequency.value = lp; n = o.connect(f); }
+  n.connect(g).connect(out);
+  o.start(t); o.stop(t + a + d + 0.05);
+}
+
+function startLoop(type, f, p, fade, filter) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.value = f;
+  g.gain.setValueAtTime(0, ac.currentTime);
+  g.gain.linearRampToValueAtTime(p, ac.currentTime + fade);
+  let n = o;
+  if (filter) { const bf = ac.createBiquadFilter(); bf.frequency.value = filter; n = o.connect(bf); }
+  n.connect(g).connect(out);
+  o.start();
+  loops.push({ o, g });
+}
+
+function stopLoops() {
+  const t = ac.currentTime;
+  loops.splice(0).forEach(({ o, g }) => { g.gain.setTargetAtTime(0, t, 0.08); o.stop(t + 0.6); });
+}
+
+function led(name, on) { ledListeners.forEach((fn) => fn(name, on)); }
+
+function ready() { return ctx() && !muted; }
+
+export const audio = {
+  unlock() {
+    const c = ctx();
+    // iOS: let Web Audio play with the silent switch on, where supported.
+    try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) {}
+    return !!c;
+  },
+  get muted() { return muted; },
+  set muted(v) {
+    muted = !!v;
+    try { localStorage.setItem(KEY, muted ? "1" : "0"); } catch (e) {}
+    if (out) out.gain.setTargetAtTime(muted ? 0 : 0.5, ac.currentTime, 0.05);
+  },
+  onLed(fn) { ledListeners.push(fn); },
+
+  powerOn() {
+    if (!ctx()) return;
+    const t = ac.currentTime;
+    noise(t, 0.015, "highpass", 2500, 0.7, 0.4);          // switch click
+    tone(t + 0.02, "sine", 120, 38, 0.004, 0.6, 0.35);      // relay thunk
+    noise(t + 0.02, 0.15, "lowpass", 500, 0.7, 0.35);       // body
+    tone(t + 0.12, "sawtooth", 50, 0, 0.03, 0.22, 1.2, 320); // degauss
+    startLoop("sine", 15734, 0.0025, 2);                    // flyback whine
+    startLoop("sine", 50, 0.014, 1.5);                      // mains hum (SG is 50 Hz)
+    startLoop("sine", 100, 0.006, 1.5);
+    startLoop("sawtooth", 31, 0.004, 3, 120);               // fan rumble
+  },
+  powerOff() {
+    if (!ac) return;
+    const t = ac.currentTime;
+    noise(t, 0.015, "highpass", 2500, 0.7, 0.35);
+    tone(t + 0.03, "sine", 90, 30, 0.004, 0.3, 0.3);
+    stopLoops();
+  },
+  key() {
+    if (!ready()) return;
+    const t = ac.currentTime;
+    noise(t, 0.025 + Math.random() * 0.02, "bandpass", 1800 + Math.random() * 1600, 1.4, 0.2);
+    noise(t + 0.07 + Math.random() * 0.03, 0.015, "bandpass", 900, 2, 0.07);
+  },
+  click() {
+    if (!ready()) return;
+    const t = ac.currentTime;
+    noise(t, 0.012, "bandpass", 3200, 2, 0.18);
+    noise(t + 0.06, 0.01, "bandpass", 2200, 2, 0.1);
+  },
+  seek(n = 6) {
+    if (!ready()) return;
+    let t = ac.currentTime;
+    for (let i = 0; i < n; i++) {
+      t += 0.03 + Math.random() * 0.09;
+      noise(t, 0.012, "bandpass", 2600, 3, 0.16);
+      const at = (t - ac.currentTime) * 1000;
+      setTimeout(() => led("hdd", true), at);
+      setTimeout(() => led("hdd", false), at + 40);
+    }
+  },
+  floppy() {
+    if (!ready()) return;
+    const t = ac.currentTime;
+    for (let i = 0; i < 14; i++) tone(t + i * 0.011, "square", 160 + Math.random() * 30, 0, 0.001, 0.08, 0.008, 1200);
+    tone(t + 0.2, "square", 290, 0, 0.02, 0.035, 0.7, 700);
+    noise(t + 0.2, 0.7, "bandpass", 1200, 4, 0.04, 0.05);
+  },
+  chime() {
+    if (!ready()) return;
+    // A short warm pad: four soft notes that swell and ring out.
+    const t = ac.currentTime;
+    [[392, 0], [523.25, 0.18], [659.25, 0.36], [783.99, 0.54], [1046.5, 0.9]].forEach(([f, d], i) => {
+      tone(t + d, "triangle", f, 0, 0.08, 0.09, 2.2 - i * 0.15, 2400);
+      tone(t + d, "sine", f / 2, 0, 0.1, 0.05, 2.4 - i * 0.15);
+    });
+  },
+  error() {
+    if (!ready()) return;
+    const t = ac.currentTime;
+    tone(t, "triangle", 880, 0, 0.005, 0.12, 0.25, 3000);
+    tone(t + 0.12, "triangle", 660, 0, 0.005, 0.12, 0.35, 3000);
+  },
+};
