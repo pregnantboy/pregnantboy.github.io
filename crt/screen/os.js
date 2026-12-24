@@ -47,7 +47,7 @@ const SAVERS = [
 
 const DESKTOP_ICONS = [
   { id: 'projects', label: 'My Projects', icon: 'folder', tip: 'Things I built' },
-  { id: 'resume', label: 'Resume.pdf', icon: 'pdf', tip: 'The serious version' },
+  { id: 'resume', label: 'Resume.pdf', icon: 'pdf', tip: 'Shortcut to Resume.pdf', shortcut: true },
   { id: 'about', label: 'About Ian.txt', icon: 'notepad', tip: 'A little about me' },
   { id: 'contact', label: 'Contact', icon: 'card', tip: 'Say hi' },
   { id: 'terminal', label: 'PBOY-DOS', icon: 'dos', tip: 'For keyboard people' },
@@ -1583,7 +1583,7 @@ export class ScreenOS {
     const items = [
       { id: 'projects', label: 'My Projects', icon: 'folder', sub: this.phone ? null : 'projects' },
       games ? { id: 'games', label: 'Games', icon: 'games', sub: this.phone ? null : 'games' } : null,
-      { id: 'resume', label: 'Resume', icon: 'pdf' },
+      { id: 'resume', label: 'Resume (missing)', icon: 'pdf' },
       { id: 'about', label: 'About Ian', icon: 'notepad' },
       { id: 'contact', label: 'Contact', icon: 'card' },
       { id: 'terminal', label: 'PBOY-DOS Prompt', icon: 'dos' },
@@ -1867,6 +1867,7 @@ export class ScreenOS {
   }
 
   _openWindow(kind, o = {}) {
+    if (kind === 'resume') { this._resumeMissing(); return null; }
     if (!this._kind(kind)) return null;
     this.menu = null;
     this.ctxMenu = null;
@@ -2415,7 +2416,7 @@ export class ScreenOS {
       '',
       'The computer was not necessary.',
       '',
-      'There is a resume.',
+      'There was a resume. It is missing.',
     ].join('\n');
     const size = this.phone ? fs.mono : 19;
     this._scrollArea(w, 'text', r.x + B * 2, y + B * 2, r.w - B * 4, r.h - mh - B * 4, (x, y0, wd) => {
@@ -2427,6 +2428,12 @@ export class ScreenOS {
 
   // ---------------------------------------------------------------- resume
 
+  // The resume was deleted on purpose. Everything that used to open it lands here.
+  _resumeMissing() {
+    this._a('error');
+    this._msgBox('Problem with Shortcut', "The item 'Resume.pdf' that this shortcut refers to has been moved or deleted. It is not coming back.", 'err');
+  }
+
   _drawResume2(w, r) {
     const fs = this.M.fs, O = this.OWNER;
     const pad = this.phone ? 12 : 18;
@@ -2434,7 +2441,6 @@ export class ScreenOS {
     let y = r.y + pad;
     this.icon('pdf', x, y, 32);
     let fname = 'Resume.pdf';
-    try { fname = decodeURIComponent((this.LINKS.resume || '').split('/').pop()) || fname; } catch (e) { /* */ }
     this.txt(fname, x + 44, y + 9, fs.ui, C.black, { weight: 700 });
     this.txt('PDF document', x + 44, y + 25, fs.sm, '#606060');
     y += 44;
@@ -2445,7 +2451,7 @@ export class ScreenOS {
     y = this.para('The full version opens as a PDF in a new tab.', x, y + 2, r.w - pad * 2, fs.body, '#404040');
     const bh = this.phone ? 34 : 34, bw = this.phone ? 150 : 150;
     const by = Math.max(y + 10, r.y + r.h - pad - bh);
-    this.button(w.id + ':open', r.x + r.w - pad - bw * 2 - 10, by, bw, bh, 'Open resume', { primary: true, ext: true, win: w, size: fs.ui + 0.5, onClick: () => this._h('openUrl', this.LINKS.resume) });
+    this.button(w.id + ':open', r.x + r.w - pad - bw * 2 - 10, by, bw, bh, 'Open resume', { primary: true, ext: true, win: w, size: fs.ui + 0.5, onClick: () => this._resumeMissing() });
     this.button(w.id + ':cancel', r.x + r.w - pad - bw, by, bw, bh, 'Close', { win: w, onClick: () => this._close(w) });
   }
 
@@ -2597,7 +2603,7 @@ export class ScreenOS {
         P('help              this list');
         P('dir               list my projects');
         P('open <project>    open one, like "open kat"');
-        P('resume            open my resume (PDF)');
+        P('resume            my resume (missing)');
         P('contact           where to find me');
         P('about             a bit about me');
         P('games             open the Games folder');
@@ -2640,9 +2646,9 @@ export class ScreenOS {
         break;
       }
       case 'resume': case 'resume.pdf':
-        P('Opening Resume.pdf in a new tab...');
+        P('File not found - RESUME.PDF');
+        P('It was here. It is not here now.');
         P('');
-        this._h('openUrl', this.LINKS.resume);
         break;
       case 'contact':
         if (this.LINKS.github) P('GitHub    ' + this.LINKS.github, { url: this.LINKS.github });

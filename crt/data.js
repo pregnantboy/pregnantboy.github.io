@@ -7,7 +7,7 @@ export const OWNER = {
 };
 
 export const LINKS = {
-  resume: "/Resume%20-%20Chen%20Wei%20Ian.pdf",
+  resume: null, // deleted on purpose; the OS shows a missing-file message instead
   github: "https://github.com/pregnantboy",
   linkedin: "https://www.linkedin.com/in/chenweiian/",
 };
