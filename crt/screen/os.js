@@ -6,6 +6,8 @@
 // close to the 800x600 a real 90s CRT would run. Every rect is snapped to
 // whole canvas px so edges stay crisp under the CRT shader.
 
+import { createPaint, paintIcon } from './paint.js';
+
 const UI = '"Pixelify Sans", "Trebuchet MS", Verdana, sans-serif';
 const MONO = '"VT323", "Lucida Console", "Courier New", monospace';
 
@@ -26,7 +28,22 @@ const KINDS = {
   terminal: { title: 'PBOY-DOS Prompt', icon: 'dos', w: 620, h: 380 },
   mines: { title: 'Mines', icon: 'mine', w: 236, h: 318 },
   recycle: { title: 'Recycle Bin', icon: 'bin', w: 400, h: 250 },
+  games: { title: 'Games', icon: 'games', w: 400, h: 270 },
+  display: { title: 'Display Properties', icon: 'display', w: 392, h: 374 },
 };
+const STORE = 'pboy91.';
+const WALLPAPERS = [
+  { id: 'teal', label: 'pboy91 Teal' },
+  { id: 'sky', label: 'Clouds' },
+  { id: 'doors', label: 'Doors' },
+  { id: 'black', label: '(None)' },
+];
+const SAVERS = [
+  { id: 'none', label: '(None)' },
+  { id: 'doors', label: 'Flying Doors' },
+  { id: 'stars', label: 'Starfield' },
+  { id: 'pipes', label: 'Pipes' },
+];
 
 const DESKTOP_ICONS = [
   { id: 'projects', label: 'My Projects', icon: 'folder', tip: 'Things I built' },
@@ -39,7 +56,11 @@ const DESKTOP_ICONS = [
 ];
 
 const TIPS = [
+  { t: 'Bored? There are games in the Games folder.', games: true },
   'Prefer typing? Open PBOY-DOS and type help.',
+  { t: 'Right-click the desktop to change the wallpaper.', desk: true },
+  { t: 'Hold the desktop to change the wallpaper.', phone: true },
+  { t: 'Stuck? Ctrl+Alt+Backspace opens Close Program.', desk: true },
   'Drag windows around by their title bar. Go on.',
   'Right-click a square in Mines to flag it. On a phone, hold it.',
   'Every window has its own link, so you can share /projects/kat.',
@@ -57,6 +78,14 @@ const CUR_HAND = [
   '....BWWBBB......', '....BWWBWWBBB...', '....BWWBWWBWWBB.', '.BB.BWWBWWBWWBWB', 'BWWBBWWWWWWWWBWB',
   'BWWWBWWWWWWWWWWB', '.BWWWWWWWWWWWWWB', '..BWWWWWWWWWWWWB', '..BWWWWWWWWWWWB.', '...BWWWWWWWWWWB.',
   '...BWWWWWWWWWB..', '....BWWWWWWWWB..', '....BWWWWWWWWB..', '....BBBBBBBBBB..',
+];
+const CUR_CROSS = [
+  '.....B.....', '.....B.....', '.....B.....', '.....B.....', '...........', 'BBBB...BBBB',
+  '...........', '.....B.....', '.....B.....', '.....B.....', '.....B.....',
+];
+const CUR_SIZE = [
+  'BBBBBB.....', 'BWWWB......', 'BWWB.......', 'BWBWB......', 'BB.BWB.....', 'B...BWB...B',
+  '.....BWB.BB', '......BWBWB', '.......BWWB', '......BWWWB', '.....BBBBBB',
 ];
 const CUR_WAIT = [
   'BBBBBBBBBBB', 'BWWWWWWWWWB', '.BWWWWWWWB.', '.BWBBBBBWB.', '..BWBBBWB..', '...BWBWB...', '....BWB....',
@@ -164,8 +193,35 @@ export class ScreenOS {
     this.wrapCache = new Map();
     this.iconCache = new Map();
     this.lastTitleClick = { id: null, t: 0 };
+    this.apps = [];
+    this.ctxMenu = null;
+    this.appCap = null;
+    this.appHover = null;
+    this.keyTarget = null;
+    this.live = [];
+    this.overlays = [];
+    this.iconDrag = null;
+    this.refreshUntil = 0;
+    this.lastCursorBox = null;
+    this.fullComposite = true;
+    const disp = this._load('display') || {};
+    this.wallKind = WALLPAPERS.some((q) => q.id === disp.wall) ? disp.wall : 'teal';
+    this.saverKind = SAVERS.some((q) => q.id === disp.saver) ? disp.saver : 'doors';
+    this.iconCells = this._load('icons') || {};
+    this._sideProject = 12;
 
     this.setLayout({ scale: 1 });
+
+    // built-in accessories use the same app protocol as plug-in games
+    this.registerApp({
+      id: 'paint', title: 'pboyPaint', route: '/paint', icon: paintIcon, desktopIcon: true, accessory: true,
+      tip: 'Draw something',
+      factory: () => createPaint({
+        k: () => this.k, phone: () => this.phone,
+        font: (size, weight = 400) => this.font(size, weight),
+        sfx: (n) => this._sfx(n),
+      }),
+    });
 
     try {
       if (typeof document !== 'undefined' && document.fonts && document.fonts.load) {
@@ -214,10 +270,36 @@ export class ScreenOS {
     this.iconCache.clear();
     this.wall = null;
     this.sky = null;
+    this.wallCache = new Map();
     this.dither = null;
+    this.ctxMenu = null;
     for (const w of this.windows) this._placeForLayout(w);
     this.menu = null;
     this._invalidate();
+  }
+
+  // Plug-in apps (games and accessories). See CONTRACT.md "Round 2".
+  registerApp(spec = {}) {
+    if (!spec || !spec.id || typeof spec.factory !== 'function') return false;
+    const id = String(spec.id).toLowerCase().replace(/[^a-z0-9_-]/g, '');
+    if (!id) return false;
+    const a = {
+      id, title: spec.title || id, route: (spec.route || '/games/' + id).replace(/\/+$/, ''),
+      icon: typeof spec.icon === 'function' ? spec.icon : null, desktopIcon: spec.desktopIcon !== false,
+      accessory: !!spec.accessory, tip: spec.tip || '', factory: spec.factory,
+    };
+    const i = this.apps.findIndex((q) => q.id === id);
+    if (i >= 0) this.apps[i] = a; else this.apps.push(a);
+    for (const k of [...this.iconCache.keys()]) if (k.startsWith('app:' + id + '@')) this.iconCache.delete(k);
+    this._invalidate();
+    return true;
+  }
+
+  keyUp(e) {
+    if (!e || this._phase !== 'desktop') return;
+    this.lastInput = this.now;
+    const w = this.keyTarget && this.windows.includes(this.keyTarget) ? this.keyTarget : this.active;
+    if (w && w.app && this._appKey(w, e, 'keyup')) { try { e.preventDefault && e.preventDefault(); } catch (er) { /* */ } }
   }
 
   boot({ fast = false } = {}) {
@@ -250,6 +332,12 @@ export class ScreenOS {
 
   pointer(type, x, y, button = 0) {
     if (type === 'leave') {
+      const aw = this.appCap || this.appHover;
+      if (aw) this._appPointer(aw, 'leave', 0, 0);
+      this.appCap = null;
+      this.appHover = null;
+      this.iconPress = null;
+      if (this.iconDrag) { this.iconDrag = null; this.sceneDirty = true; }
       this.mouse.visible = false;
       if (this.hoverId) { this.hoverId = null; this.hoverHit = null; this.sceneDirty = true; }
       this.tip = null;
@@ -277,6 +365,18 @@ export class ScreenOS {
     }
     if (ph !== 'desktop') return;
 
+    if (this.appCap) {
+      // a press that started inside an app keeps going to it until release
+      const w = this.appCap;
+      this._appPointer(w, type, x, y, button);
+      if (type === 'up') {
+        this.appCap = null;
+        const h = this._hitAt(lx, ly);
+        if (!(h && h.app === w)) { this._appPointer(w, 'leave', 0, 0); this.appHover = null; this.rehover = true; this.sceneDirty = true; }
+      }
+      return;
+    }
+
     if (type === 'move') return this._move(lx, ly);
     if (type === 'down') return this._down(lx, ly, button);
     if (type === 'up') return this._up(lx, ly);
@@ -299,13 +399,26 @@ export class ScreenOS {
     if (ph !== 'desktop') return;
     const k = e.key;
 
-    if (this.dialog) {
-      if (k === 'Escape') this._dialogNo();
-      else if (k === 'Enter') this._dialogYes();
-      else if (k === 'ArrowUp' || k === 'ArrowDown') { this.dialog.choice = this.dialog.choice ? 0 : 1; this.sceneDirty = true; }
+    const cad = e.ctrlKey && e.altKey && (k === 'Delete' || k === 'Backspace' || k === 'Del');
+    if (cad || (e.ctrlKey && e.shiftKey && k === 'Escape')) {
+      if (this.dialog && this.dialog.type === 'closeprog') { this.dialog = null; this.menu = null; this._setPhase('restart'); }
+      else this._showCloseProgram();
       pd();
       return;
     }
+    if (this.dialog) {
+      const d = this.dialog;
+      if (k === 'Escape') this._dialogNo();
+      else if (k === 'Enter') this._dialogYes();
+      else if (k === 'ArrowUp' || k === 'ArrowDown') {
+        if (d.type === 'closeprog') { d.sel = clamp(d.sel + (k === 'ArrowUp' ? -1 : 1), 0, this._cpRows().length - 1); }
+        else if (d.type === 'shutdown') d.choice = d.choice ? 0 : 1;
+        this.sceneDirty = true;
+      }
+      pd();
+      return;
+    }
+    if (this.ctxMenu && k === 'Escape') { this.ctxMenu = null; this.sceneDirty = true; pd(); return; }
     if ((k === 'Escape' && e.ctrlKey) || k === 'Meta' || k === 'OS') {
       this.menu = this.menu ? null : { sub: false };
       this.sceneDirty = true;
@@ -315,6 +428,10 @@ export class ScreenOS {
     if (k === 'Escape' && this.menu) { this.menu = null; this.sceneDirty = true; pd(); return; }
 
     const w = this.active;
+    if (w && !w.min && w.app) {
+      if (this._appKey(w, e, 'keydown')) pd();
+      return;
+    }
     if (w && !w.min && w.kind === 'terminal') {
       if (this._termKey(w, e)) pd();
       return;
@@ -325,6 +442,15 @@ export class ScreenOS {
     if (this._phase !== 'desktop' || this.saver || !str) return;
     this.lastInput = this.now;
     const w = this.active;
+    if (w && !w.min && w.app && !this.dialog) {
+      for (const ch of String(str)) {
+        const key = ch === '\n' || ch === '\r' ? 'Enter' : ch === '\b' ? 'Backspace' : ch;
+        const ev = { key, code: '', ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, repeat: false };
+        this._appKey(w, ev, 'keydown');
+        this._appKey(w, ev, 'keyup');
+      }
+      return;
+    }
     if (!w || w.min || w.kind !== 'terminal') return;
     for (const ch of String(str)) {
       if (ch === '\n' || ch === '\r') this._termEnter(w);
@@ -364,12 +490,24 @@ export class ScreenOS {
       if (t >= 1150) this._setPhase('off');
     } else if (ph === 'desktop') {
       this._tickDesktop(now);
+      this._tickApps(now);
     }
 
+    // live regions (app client areas, the screen saver preview) that changed on their own:
+    // repaint just that rect when nothing is drawn on top of it, else fall back to a full redraw
+    let fast = null;
+    if (!this.sceneDirty && this.live.length) {
+      for (const L of this.live) {
+        if (!L.need()) continue;
+        if (L.fast) (fast = fast || []).push(L);
+        else { this.sceneDirty = true; break; }
+      }
+    }
     if (this.sceneDirty) {
+      fast = null;
       this._drawScene();
       this.sceneDirty = false;
-      this.cursorDirty = true;
+      this.fullComposite = true;
       if (this.rehover && this._phase === 'desktop') {
         // the layout changed under a still pointer (click opened something, scroll ended)
         this.rehover = false;
@@ -379,10 +517,12 @@ export class ScreenOS {
         if (id !== this.hoverId) { this.hoverId = id; this.hoverStart = now; this.sceneDirty = true; }
       }
     }
-    if (this.cursorDirty) {
-      this._composite();
+    if (fast) for (const L of fast) L.paint();
+    if (this.fullComposite || fast || this.cursorDirty) {
+      const rect = this._composite(this.fullComposite ? null : fast ? fast.map((L) => L.r) : []);
+      this.fullComposite = false;
       this.cursorDirty = false;
-      this._h('dirty');
+      this._h('dirty', rect);
     }
   }
 
@@ -428,12 +568,34 @@ export class ScreenOS {
     } else if (p === 'off') {
       this._h('led', 'hdd', false);
     }
+    if (p === 'shutdown' || p === 'restart' || p === 'off') this._destroyApps();
     if (p !== 'desktop') this._wantKb(false);
     if (this.state !== this._lastState) { this._lastState = this.state; this._h('stateChange', this.state); }
     this._invalidate();
   }
 
+  _destroyApps() {
+    for (const w of this.windows) {
+      if (!w.app) continue;
+      const a = w.app;
+      w.app = null;
+      if (w.appFocused) { w.appFocused = false; try { if (a.focus) a.focus(false); } catch (e) { /* */ } }
+      try { if (a.destroy) a.destroy(); } catch (e) { /* */ }
+    }
+    this.appCap = null;
+    this.appHover = null;
+    this.keyTarget = null;
+  }
+
   _resetDesktop() {
+    this._destroyApps();
+    this.appCap = null;
+    this.appHover = null;
+    this.keyTarget = null;
+    this.ctxMenu = null;
+    this.iconDrag = null;
+    this.iconPress = null;
+    this.live = [];
     this.windows = [];
     this.active = null;
     this.menu = null;
@@ -627,6 +789,18 @@ export class ScreenOS {
     const key = name + '@' + dev;
     let c = this.iconCache.get(key);
     if (c) return c;
+    if (name.startsWith('app:')) {
+      // plug-in icons paint themselves, crisp at the device size
+      c = makeCanvas(dev, dev, this.canvas);
+      const x = c.getContext('2d');
+      const a = this._app(name.slice(4));
+      x.imageSmoothingEnabled = false;
+      try { if (a && a.icon) a.icon(x, 0, 0, dev); else throw new Error('no icon'); } catch (e) {
+        x.fillStyle = '#808080'; x.fillRect(Math.round(dev * 0.15), Math.round(dev * 0.15), Math.round(dev * 0.7), Math.round(dev * 0.7));
+      }
+      this.iconCache.set(key, c);
+      return c;
+    }
     // paint at a 32 grid. Small sizes are painted big then smoothed down.
     const paintDev = size < 24 ? Math.max(dev, Math.round(32 * this.k)) : dev;
     c = makeCanvas(paintDev, paintDev, this.canvas);
@@ -738,6 +912,33 @@ export class ScreenOS {
         p.r(9, 28, 14, 1, '#3a3a3a');
         break;
       }
+      case 'games': {
+        const OL = '#5a4300', BODY = '#ffd84d', LIGHT = '#fff3b3', DARK = '#d4a514', BACK = '#e9b92c';
+        p.r(2, 6, 12, 4, OL); p.r(2, 9, 27, 20, OL);
+        p.r(3, 7, 10, 3, BACK); p.r(3, 10, 25, 18, BACK);
+        p.r(1, 15, 30, 14, OL); p.r(2, 16, 28, 12, BODY);
+        p.r(2, 16, 28, 1, LIGHT); p.r(2, 16, 1, 12, LIGHT); p.r(2, 27, 28, 1, DARK); p.r(29, 16, 1, 12, DARK);
+        // a joystick poking out of the folder
+        p.r(14, 20, 14, 7, '#1e1e1e'); p.r(15, 21, 12, 5, '#6a6a6a'); p.r(15, 21, 12, 1, '#9a9a9a');
+        p.r(17, 22, 3, 2, '#e02020');
+        p.r(22, 9, 2, 12, '#1e1e1e'); p.r(23, 10, 1, 10, '#8a8a8a');
+        p.r(19, 4, 8, 7, '#1e1e1e'); p.r(20, 5, 6, 5, '#e02020'); p.r(20, 5, 3, 2, '#ff9090');
+        break;
+      }
+      case 'display': {
+        p.r(3, 3, 26, 20, '#2a2a2a'); p.r(4, 4, 24, 18, '#d8d2c0'); p.r(6, 6, 20, 14, '#008080');
+        p.r(9, 9, 12, 8, '#1e1e1e'); p.r(10, 10, 10, 6, '#c0c0c0'); p.r(10, 10, 10, 2, '#000080');
+        p.r(7, 7, 2, 2, '#ffffff'); p.r(7, 11, 2, 2, '#ffd84d');
+        p.r(11, 23, 10, 3, '#a8a290'); p.r(7, 26, 18, 3, '#2a2a2a'); p.r(8, 26, 16, 2, '#cfc9b6');
+        break;
+      }
+      case 'err': {
+        for (let dy = -13; dy <= 13; dy++) { const w = Math.round(Math.sqrt(182 - dy * dy)); p.r(16 - w, 16 + dy, w * 2, 1, '#600000'); }
+        for (let dy = -12; dy <= 12; dy++) { const w = Math.round(Math.sqrt(156 - dy * dy)); p.r(16 - w, 16 + dy, w * 2, 1, '#e01010'); }
+        for (let dy = -9; dy <= -4; dy++) { const w = Math.round(Math.sqrt(100 - dy * dy)) - 3; if (w > 0) p.r(16 - w, 16 + dy, w * 2, 1, '#f05050'); }
+        for (let i = 0; i < 12; i++) { p.r(10 + i, 10 + i, 2, 2, '#ffffff'); p.r(20 - i, 10 + i, 2, 2, '#ffffff'); }
+        break;
+      }
       case 'monitor': {
         p.r(3, 3, 26, 20, '#2a2a2a'); p.r(4, 4, 24, 18, '#d8d2c0'); p.r(6, 6, 20, 14, '#1a1a1a');
         p.r(7, 7, 6, 2, '#3b5b7a');
@@ -826,19 +1027,48 @@ export class ScreenOS {
 
   // ----------------------------------------------------------- compositing
 
-  _composite() {
+  // Copies the scene to the visible canvas and draws the cursor on top.
+  // regions = null: everything. Otherwise only those device rects plus the old and new cursor boxes.
+  // Returns the union of what changed (device px) or null for the whole canvas.
+  _composite(regions) {
     const c = this.ctx;
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.globalAlpha = 1;
-    c.drawImage(this.sceneCanvas, 0, 0);
-    if (!this.mouse.visible || this.saver) return;
+    let union = null;
+    const add = (r) => {
+      if (!r) return;
+      const x0 = Math.max(0, Math.floor(r.x)), y0 = Math.max(0, Math.floor(r.y));
+      const x1 = Math.min(this.CW, Math.ceil(r.x + r.w)), y1 = Math.min(this.CH, Math.ceil(r.y + r.h));
+      if (x1 <= x0 || y1 <= y0) return;
+      c.drawImage(this.sceneCanvas, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
+      if (!union) union = { x: x0, y: y0, x1, y1 };
+      else { union.x = Math.min(union.x, x0); union.y = Math.min(union.y, y0); union.x1 = Math.max(union.x1, x1); union.y1 = Math.max(union.y1, y1); }
+    };
+    if (!regions) c.drawImage(this.sceneCanvas, 0, 0);
+    else { for (const r of regions) add(r); add(this.lastCursorBox); }
+    const box = this._drawCursor(c);
+    this.lastCursorBox = box;
+    if (!regions) return null;
+    if (box) add(box);
+    return union ? { x: union.x, y: union.y, w: union.x1 - union.x, h: union.y1 - union.y } : null;
+  }
+
+  _drawCursor(c) {
+    if (!this.mouse.visible || this.saver) return null;
     const ph = this._phase;
-    if (ph === 'off' || ph === 'safe') return;
+    if (ph === 'off' || ph === 'safe') return null;
     let kind = 'arrow';
     if (ph !== 'desktop') kind = 'wait';
-    else if (this.drag) kind = 'arrow';
-    else if (this.now < this.busyUntil) kind = 'busy';
+    else if (this.drag && this.drag.resize) kind = 'size';
+    else if (this.drag || this.iconDrag) kind = 'arrow';
+    else if (this.appCap || (this.hoverHit && this.hoverHit.app)) {
+      const w = this.appCap || this.hoverHit.app;
+      const ac = w.app && w.app.cursor;
+      kind = ac === 'none' ? 'none' : ac === 'cross' || ac === 'crosshair' ? 'cross' : ac === 'hand' || ac === 'pointer' ? 'hand' : 'arrow';
+    } else if (this.now < this.busyUntil) kind = 'busy';
     else if (this.hoverHit && this.hoverHit.cursor === 'hand') kind = 'hand';
+    else if (this.hoverHit && this.hoverHit.cursor === 'size') kind = 'size';
+    if (kind === 'none') return null;
     const cp = Math.max(1, Math.round(this.k * 1.3));
     const mx = Math.round(this.mouse.x * this.k + this.m), my = Math.round(this.mouse.y * this.k + this.m);
     const draw = (rows, ox, oy, s) => {
@@ -854,10 +1084,17 @@ export class ScreenOS {
     };
     if (kind === 'hand') draw(CUR_HAND, mx - 5 * cp, my, cp);
     else if (kind === 'wait') draw(CUR_WAIT, mx - 5 * cp, my - 7 * cp, cp);
-    else {
+    else if (kind === 'size') draw(CUR_SIZE, mx - 5 * cp, my - 5 * cp, cp);
+    else if (kind === 'cross') {
+      // white halo first so it reads on dark and light pixels
+      const halo = CUR_CROSS.map((r) => r.replace(/B/g, 'W'));
+      for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) draw(halo, mx - 5 * cp + dx * cp, my - 5 * cp + dy * cp, cp);
+      draw(CUR_CROSS, mx - 5 * cp, my - 5 * cp, cp);
+    } else {
       draw(CUR_ARROW, mx, my, cp);
       if (kind === 'busy') draw(CUR_WAIT, mx + 10 * cp, my + 9 * cp, Math.max(1, Math.round(cp * 0.75)));
     }
+    return { x: mx - 8 * cp, y: my - 9 * cp, w: 32 * cp, h: 32 * cp };
   }
 
   _drawScene() {
@@ -867,6 +1104,8 @@ export class ScreenOS {
     g.imageSmoothingEnabled = false;
     this.hits.length = 0;
     this.clipR = null;
+    this.live = [];
+    this.overlays = [];
     g.fillStyle = '#000';
     g.fillRect(0, 0, this.CW, this.CH);
     g.save();
@@ -880,10 +1119,11 @@ export class ScreenOS {
       case 'resume': this._drawResume(t); break;
       case 'shutdown': case 'restart': this._drawShutdown(t); break;
       case 'safe': this._drawSafe(); break;
-      case 'desktop': this._drawDesktop(); break;
+      case 'desktop': if (!this.saver) this._drawDesktop(); break;
       default: g.fillStyle = '#000'; g.fillRect(0, 0, this.CW, this.CH);
     }
     if (this.saver) this._drawSaver();
+    for (const w of this.windows) if (w.appNeeds && !this.live.some((L) => L.w === w)) w.appNeeds = false;
     g.restore();
   }
 
@@ -1077,7 +1317,7 @@ export class ScreenOS {
     }
     if (this.busyUntil && now >= this.busyUntil && this.busyUntil !== Infinity) { this.busyUntil = 0; this.cursorDirty = true; }
     // tooltips
-    if (!this.tip && !this.phone && !this.menu && this.hoverHit && this.hoverHit.tip && !this.press && now - this.hoverStart > 600 && this.mouse.visible) {
+    if (!this.tip && !this.phone && !this.menu && !this.ctxMenu && !this.iconDrag && this.hoverHit && this.hoverHit.tip && !this.press && now - this.hoverStart > 600 && this.mouse.visible) {
       this.tip = { text: typeof this.hoverHit.tip === 'function' ? this.hoverHit.tip() : this.hoverHit.tip, x: this.mouse.x, y: this.mouse.y };
       this.sceneDirty = true;
     }
@@ -1102,9 +1342,10 @@ export class ScreenOS {
     // screensaver
     if (this.saver) {
       if (now - this.saver.last >= 33) { this.saver.last = now; this._stepSaver(); this.sceneDirty = true; }
-    } else if (!this.dialog && now - this.lastInput > 90000) {
+    } else if (!this.dialog && this.saverKind !== 'none' && now - this.lastInput > 90000) {
       this._startSaver();
     }
+    if (this.refreshUntil && now >= this.refreshUntil) { this.refreshUntil = 0; this.sceneDirty = true; }
   }
 
   _clockText() {
@@ -1158,44 +1399,36 @@ export class ScreenOS {
 
   _drawDesktop() {
     const g = this.g;
-    if (!this.wall) this.wall = this._buildWall();
-    g.drawImage(this.wall, this.m, this.m);
+    this.wall = this._wallCanvas(this.wallKind);
+    if (this.wallKind === 'black') { g.fillStyle = '#000'; g.fillRect(this.m, this.m, this.IW, this.IH); }
+    else g.drawImage(this.wall, this.m, this.m);
     const M = this.M;
 
-    // desktop background hit (closes menus, clears selection)
-    this.hit(0, 0, this.W, this.H - M.taskH, { id: 'desk', cursor: 'arrow' });
+    // desktop background hit (closes menus, clears selection). Right-click or hold for the desktop menu.
+    this.hit(0, 0, this.W, this.H - M.taskH, {
+      id: 'desk', cursor: 'arrow',
+      onDown: (x, y, btn) => { if (btn === 2) { this._openCtx('desk', x, y); this.press.cancel = true; } },
+      onLong: (x, y) => this._openCtx('desk', x, y),
+    });
 
     // icons
-    const fs = M.fs.ui;
-    DESKTOP_ICONS.forEach((ic, i) => {
-      const { x, y } = this._desktopIconPos(i);
-      const id = 'icon:' + ic.id;
-      const hot = this.hot(id) || this.down(id);
-      const ix = x + (M.cellW - 32) / 2, iy = y + 4;
-      this.icon(ic.icon, ix, iy, 32);
-      if (this.down(id)) {
-        g.globalAlpha = 0.45;
-        this.fr(ix, iy, 32, 32, C.navy);
-        g.globalAlpha = 1;
+    const lay = this._iconLayout();
+    this.iconLay = lay;
+    if (this.now >= this.refreshUntil) {
+      for (const o of lay) {
+        const ic = o.ic;
+        const { ix, iy, h } = this._drawIconCell(ic, o.x, o.y);
+        this.hit(o.x + 4, o.y, M.cellW - 8, h, {
+          id: 'icon:' + ic.id, cursor: 'hand', tip: ic.tip,
+          onDown: (x, y, btn) => {
+            if (btn === 2) { this._openCtx('icon', x, y, ic); this.press.cancel = true; return; }
+            this.iconPress = { id: ic.id, ic, ox: x - o.x, oy: y - o.y, sx: x, sy: y };
+          },
+          onLong: this.phone ? (x, y) => { this.iconPress = null; this._openCtx('icon', x, y, ic); } : null,
+          onClick: () => this._openIcon(ic, { x: ix, y: iy, w: 32, h: 32 }),
+        });
       }
-      const lines = this.wrap(ic.label, M.cellW - 6, fs);
-      const lh = fs * 1.3;
-      lines.forEach((ln, j) => {
-        const w = this.tw(ln, fs) + 6;
-        const ly = iy + 38 + j * lh;
-        if (hot) this.fr(x + (M.cellW - w) / 2, ly, w, lh, C.navy);
-        else {
-          g.globalAlpha = 0.45;
-          this.txt(ln, x + M.cellW / 2 + 1 / this.k * this.b, ly + lh / 2 + this.B, fs, '#003838', { align: 'center' });
-          g.globalAlpha = 1;
-        }
-        this.txt(ln, x + M.cellW / 2, ly + lh / 2, fs, '#ffffff', { align: 'center' });
-      });
-      this.hit(x + 4, y, M.cellW - 8, 38 + lh * lines.length + 6, {
-        id, cursor: 'hand', tip: ic.tip,
-        onClick: () => this._openWindow(ic.id, { from: { x: ix, y: iy, w: 32, h: 32 } }),
-      });
-    });
+    }
 
     // windows
     const order = this.windows.slice().sort((a, b) => a.z - b.z);
@@ -1205,9 +1438,17 @@ export class ScreenOS {
     for (const a of this.anims) this._drawZoom(a);
 
     this._drawTaskbar();
+    if (this.iconDrag) {
+      const d = this.iconDrag;
+      g.globalAlpha = 0.6;
+      this._drawIconCell(d.ic, d.x - d.ox, d.y - d.oy, { ghost: true });
+      g.globalAlpha = 1;
+    }
     if (this.menu) this._drawMenu();
+    if (this.ctxMenu) this._drawCtx();
     if (this.dialog) this._drawDialog();
     if (this.tip) this._drawTip();
+    this._markFast();
   }
 
   _drawZoom(a) {
@@ -1234,6 +1475,7 @@ export class ScreenOS {
     let x = this.tip.x + 4, y = this.tip.y + 24;
     if (x + w > this.W - 4) x = this.W - 4 - w;
     if (y + h > this.H - 4) y = this.tip.y - h - 6;
+    this.overlays.push({ x, y, w, h });
     this.fr(x, y, w, h, C.black);
     this.fr(x + this.B, y + this.B, w - this.B * 2, h - this.B * 2, C.tip);
     this.txt(this.tip.text, x + pad, y + h / 2, fs, C.black);
@@ -1247,7 +1489,11 @@ export class ScreenOS {
     this.fr(0, y, this.W, M.taskH, C.face);
     this.fr(0, y, this.W, B, C.lite);
     this.fr(0, y + B, this.W, B, C.white);
-    this.hit(0, y, this.W, M.taskH, { id: 'taskbar', cursor: 'arrow' });
+    this.hit(0, y, this.W, M.taskH, {
+      id: 'taskbar', cursor: 'arrow',
+      onDown: (x, yy, btn) => { if (btn === 2) { this._openCtx('task', x, yy); this.press.cancel = true; } },
+      onLong: (x, yy) => this._openCtx('task', x, yy),
+    });
 
     const bh = M.taskH - 8 * (this.phone ? 0.9 : 0.75);
     const by = y + (M.taskH - bh) / 2 + B;
@@ -1300,7 +1546,7 @@ export class ScreenOS {
       const oo = pressed ? B : 0;
       const isz = this.phone ? 16 : 14;
       const iconOnly = each - isz - 16 < this.tw('Abc...', fs);
-      this.icon(KINDS[w.kind].icon, (iconOnly ? x + (each - isz) / 2 : x + 5) + oo, by + (bh - isz) / 2 + oo, isz);
+      this.icon(this._kind(w.kind).icon, (iconOnly ? x + (each - isz) / 2 : x + 5) + oo, by + (bh - isz) / 2 + oo, isz);
       if (each - isz - 16 >= this.tw('Abc...', fs)) {
         const title = this.ellipsis(this._title(w), each - isz - 16, fs, on ? 700 : 400);
         this.txt(title, x + isz + 9 + oo, by + bh / 2 + oo, fs, C.black, { weight: on ? 700 : 400 });
@@ -1333,16 +1579,22 @@ export class ScreenOS {
   // ------------------------------------------------------------ start menu
 
   _menuItems() {
-    return [
-      { id: 'projects', label: 'My Projects', icon: 'folder', sub: !this.phone },
+    const games = this._games().length > 1;
+    const items = [
+      { id: 'projects', label: 'My Projects', icon: 'folder', sub: this.phone ? null : 'projects' },
+      games ? { id: 'games', label: 'Games', icon: 'games', sub: this.phone ? null : 'games' } : null,
       { id: 'resume', label: 'Resume', icon: 'pdf' },
       { id: 'about', label: 'About Ian', icon: 'notepad' },
       { id: 'contact', label: 'Contact', icon: 'card' },
       { id: 'terminal', label: 'PBOY-DOS Prompt', icon: 'dos' },
-      { id: 'mines', label: 'Mines', icon: 'mine' },
-      { sep: true },
-      { id: 'shutdown', label: 'Shut Down...', icon: 'monitor' },
+      games ? null : { id: 'mines', label: 'Mines', icon: 'mine' },
     ];
+    if (!this.phone) {
+      for (const a of this.apps) if (a.accessory) items.push({ id: 'app:' + a.id, label: a.title, icon: 'app:' + a.id });
+      items.push({ id: 'display', label: 'Display Settings', icon: 'display' });
+    }
+    items.push({ sep: true }, { id: 'shutdown', label: 'Shut Down...', icon: 'monitor' });
+    return items.filter(Boolean);
   }
 
   _drawMenu() {
@@ -1390,23 +1642,23 @@ export class ScreenOS {
         continue;
       }
       const id = 'menu:' + it.id;
-      const on = this.hot(id) || (it.sub && this.menu.sub);
+      const on = this.hot(id) || (it.sub && this.menu.sub === it.sub);
       if (on) this.fr(ix, cy, iw, ih, C.navy);
       const isz = this.phone ? 24 : 32;
       this.icon(it.icon, ix + 6, cy + (ih - isz) / 2, isz);
       this.txt(it.label, ix + isz + 14, cy + ih / 2, fs, on ? '#ffffff' : C.black);
       if (it.sub) {
         this.glyph(GLYPH.right, ix + iw - 10, cy + ih / 2, on ? '#ffffff' : C.black, Math.max(1, Math.round(this.k)));
-        this.menu.subY = cy;
+        if (this.menu.sub === it.sub) this.menu.subY = cy;
       }
       const y0 = cy;
       this.hit(ix, cy, iw, ih, {
         id, menu: true, cursor: 'hand',
         onHover: () => {
-          const want = !!it.sub;
+          const want = it.sub || false;
           if (this.menu && this.menu.sub !== want) { this.menu.sub = want; this.sceneDirty = true; }
         },
-        onDown: it.sub ? () => { if (!this.menu.sub) { this.menu.sub = true; this.press.cancel = true; } } : null,
+        onDown: it.sub ? () => { if (this.menu.sub !== it.sub) { this.menu.sub = it.sub; this.press.cancel = true; } } : null,
         onClick: () => {
           this.menu = null;
           if (it.id === 'shutdown') this._showShutdownDialog();
@@ -1415,20 +1667,32 @@ export class ScreenOS {
       });
       cy += ih;
     }
-    if (this.menu.sub && this.menu.subY !== null) this._drawSubmenu(x + w - B * 3, this.menu.subY);
+    this.overlays.push({ x, y, w, h });
+    if (this.menu.sub && this.menu.subY !== null) this._drawSubmenu(x + w - B * 3, this.menu.subY, this.menu.sub);
   }
 
-  _drawSubmenu(x, itemY) {
+  _drawSubmenu(x, itemY, which = 'projects') {
     const B = this.B, fs = 12, ih = 23, sepH = 8;
-    const news = this.PROJECTS.filter((p) => p.tag === 'new');
-    const olds = this.PROJECTS.filter((p) => p.tag !== 'new');
-    const rows = [{ all: true }, { sep: true }, ...news, { sep: true }, ...olds];
+    let rows, pre;
+    if (which === 'games') {
+      pre = 'gsub:';
+      rows = this._games().map((gm) => ({ id: gm.id, label: gm.title, icon: gm.icon, go: (from) => this._openWindow(gm.kind, { from }) }));
+    } else {
+      pre = 'sub:';
+      const proj = (p) => ({ id: p.id, label: p.name, icon: 'proj:' + p.id, note: p.tag === 'new' ? 'new' : '', go: (from) => this._openWindow('projects', { page: p.id, from }) });
+      rows = [
+        { id: 'all', label: 'Open My Projects', icon: 'folder', bold: true, go: (from) => this._openWindow('projects', { page: null, from }) },
+        { sep: true }, ...this.PROJECTS.filter((p) => p.tag === 'new').map(proj),
+        { sep: true }, ...this.PROJECTS.filter((p) => p.tag !== 'new').map(proj),
+      ];
+    }
     const h = rows.reduce((s, r) => s + (r.sep ? sepH : ih), 0) + B * 6;
-    const w = 210;
+    const w = which === 'games' ? 180 : 210;
     const y = Math.max(4, Math.min(itemY - B * 3, this.H - this.M.taskH - h));
     this.fr(x, y, w, h, C.face);
     this.bevel(x, y, w, h, 'window');
-    this.hit(x, y, w, h, { id: 'sub:bg', menu: true, onHover: () => {} });
+    this.hit(x, y, w, h, { id: pre + 'bg', menu: true, onHover: () => {} });
+    this.overlays.push({ x, y, w, h });
     let cy = y + B * 3;
     const ix = x + B * 3, iw = w - B * 6;
     for (const r of rows) {
@@ -1438,20 +1702,16 @@ export class ScreenOS {
         cy += sepH;
         continue;
       }
-      const id = 'sub:' + (r.all ? 'all' : r.id);
+      const id = pre + r.id;
       const on = this.hot(id);
       if (on) this.fr(ix, cy, iw, ih, C.navy);
-      this.icon(r.all ? 'folder' : 'proj:' + r.id, ix + 5, cy + (ih - 16) / 2, 16);
-      const label = r.all ? 'Open My Projects' : r.name;
-      this.txt(label, ix + 28, cy + ih / 2, fs, on ? '#ffffff' : C.black, { weight: r.all ? 700 : 400 });
-      if (!r.all && r.tag === 'new') this.txt('new', ix + iw - 8, cy + ih / 2, 10, on ? '#c8d8ff' : '#808080', { align: 'right' });
+      this.icon(r.icon, ix + 5, cy + (ih - 16) / 2, 16);
+      this.txt(r.label, ix + 28, cy + ih / 2, fs, on ? '#ffffff' : C.black, { weight: r.bold ? 700 : 400 });
+      if (r.note) this.txt(r.note, ix + iw - 8, cy + ih / 2, 10, on ? '#c8d8ff' : '#808080', { align: 'right' });
       const y0 = cy;
       this.hit(ix, cy, iw, ih, {
         id, menu: true, cursor: 'hand', onHover: () => {},
-        onClick: () => {
-          this.menu = null;
-          this._openWindow('projects', { page: r.all ? null : r.id, from: { x: ix, y: y0, w: iw, h: ih } });
-        },
+        onClick: () => { this.menu = null; r.go({ x: ix, y: y0, w: iw, h: ih }); },
       });
       cy += ih;
     }
@@ -1460,11 +1720,16 @@ export class ScreenOS {
   // --------------------------------------------------------------- dialog
 
   _showShutdownDialog() {
-    this.dialog = { choice: 0 };
+    this.dialog = { type: 'shutdown', choice: 0 };
+    this.menu = null;
+    this.ctxMenu = null;
     this._wantKb(false);
     this.sceneDirty = true;
   }
   _dialogYes() {
+    const t = this.dialog && this.dialog.type;
+    if (t === 'msg') return this._dialogNo();
+    if (t === 'closeprog') return this._cpEnd();
     const c = this.dialog ? this.dialog.choice : 0;
     this.dialog = null;
     if (c === 1) { this.menu = null; this._setPhase('restart'); }
@@ -1486,6 +1751,8 @@ export class ScreenOS {
     g.fillStyle = this._shade.pat;
     g.fillRect(0, 0, this.CW, this.CH);
     this.hit(0, 0, this.W, this.H, { id: 'dlg:block', dialog: true, onDown: () => this._a('error') });
+    if (this.dialog.type === 'msg') return this._drawMsg();
+    if (this.dialog.type === 'closeprog') return this._drawCloseProgram();
 
     const M = this.M, B = this.B, fs = M.fs.body;
     const w = Math.min(this.W - 16, this.phone ? 380 : 360), h = this.phone ? 220 : 200;
@@ -1560,18 +1827,27 @@ export class ScreenOS {
       const p = this.PROJECTS.find((q) => q.id === w.data.page);
       if (p) return p.name;
     }
-    return KINDS[w.kind].title;
+    if (w.app) return (w.data && w.data.title) || (w.spec && w.spec.title) || 'Program';
+    const k = this._kind(w.kind);
+    return k ? k.title : '';
   }
 
-  _defaultSize(kind) {
-    const s = KINDS[kind];
-    return { w: Math.min(s.w, this.W - 16), h: Math.min(s.h, this.H - this.M.taskH - 16) };
+  _defaultSize(kind, w) {
+    const s = this._kind(kind) || { w: 400, h: 300 };
+    let ww = s.w, hh = s.h;
+    if (w && w.app) {
+      const p = w.app.preferredSize || {};
+      const B = this.B;
+      ww = (+p.w || 480) + B * 6;
+      hh = (+p.h || 360) + B * 7 + this.M.titleH;
+    }
+    return { w: Math.min(ww, this.W - 16), h: Math.min(hh, this.H - this.M.taskH - 16) };
   }
 
   _placeForLayout(w) {
     if (this.phone) { w.max = true; w.forced = true; }
     else if (w.forced) { w.max = false; w.forced = false; }
-    const d = this._defaultSize(w.kind);
+    const d = this._defaultSize(w.kind, w);
     if (w.kind === 'mines') { const m = this._minesSize(); d.w = m.w; d.h = m.h; }
     w.w = Math.min(w.w || d.w, this.W - 8);
     w.h = Math.min(w.h || d.h, this.H - this.M.taskH - 8);
@@ -1591,8 +1867,9 @@ export class ScreenOS {
   }
 
   _openWindow(kind, o = {}) {
-    if (!KINDS[kind]) return null;
+    if (!this._kind(kind)) return null;
     this.menu = null;
+    this.ctxMenu = null;
     let w = this._win(kind);
     if (w) {
       if (o.page !== undefined && kind === 'projects') { w.data.page = o.page; w.scroll = 0; }
@@ -1601,7 +1878,17 @@ export class ScreenOS {
       return w;
     }
     w = { id: kind, kind, x: null, y: null, w: 0, h: 0, max: false, min: false, z: 0, order: (this._order = (this._order || 0) + 1), scroll: 0, data: {} };
-    const d = this._defaultSize(kind);
+    if (kind.startsWith('app:')) {
+      const spec = this._app(kind.slice(4));
+      w.spec = spec;
+      try { w.app = spec.factory(this._appEnv(w, spec)); } catch (e) { w.app = null; if (typeof console !== 'undefined') console.error(e); }
+      if (!w.app || typeof w.app.draw !== 'function') {
+        this._msgBox(spec.title, spec.title + ' could not start. Try again later.', 'err');
+        return null;
+      }
+      w.appNeeds = true;
+    }
+    const d = this._defaultSize(kind, w);
     if (kind === 'mines') { const m = this._minesSize(); d.w = m.w; d.h = m.h; }
     w.w = d.w; w.h = d.h;
     // centre, cascading past other open windows
@@ -1614,6 +1901,7 @@ export class ScreenOS {
     if (kind === 'projects') w.data.page = o.page || null;
     if (kind === 'terminal') this._termInit(w);
     if (kind === 'mines') this._minesInit(w);
+    if (kind === 'display') this._initDisplay(w);
     this.windows.push(w);
     this._focus(w, o.silent);
     if (!o.noAnim) {
@@ -1640,6 +1928,13 @@ export class ScreenOS {
     const i = this.windows.indexOf(w);
     if (i < 0) return;
     this.windows.splice(i, 1);
+    if (w.app) {
+      if (this.appCap === w) this.appCap = null;
+      if (this.appHover === w) this.appHover = null;
+      if (this.keyTarget === w) this.keyTarget = null;
+      if (w.appFocused) { w.appFocused = false; try { if (w.app.focus) w.app.focus(false); } catch (e) { /* */ } }
+      try { if (w.app.destroy) w.app.destroy(); } catch (e) { /* */ }
+    }
     const r = this.wr(w);
     this.anims.push({ from: r, to: { x: r.x + r.w / 2 - 10, y: r.y + r.h / 2 - 6, w: 20, h: 12 }, big: r, start: this.now, dur: 140 });
     this._focusTop();
@@ -1697,7 +1992,9 @@ export class ScreenOS {
       case 'contact': return '/contact';
       case 'terminal': return '/terminal';
       case 'mines': return '/mines';
-      default: return '/';
+      case 'games': return '/games';
+      case 'display': return '/display';
+      default: return w.spec ? w.spec.route : '/';
     }
   }
 
@@ -1711,7 +2008,8 @@ export class ScreenOS {
 
   _syncKb() {
     const w = this.active;
-    this._wantKb(!!(w && !w.min && w.kind === 'terminal' && !this.dialog && this._phase === 'desktop'));
+    const wants = w && (w.kind === 'terminal' || (w.app && w.app.wantsKeyboard));
+    this._wantKb(!!(w && !w.min && wants && !this.dialog && this._phase === 'desktop'));
   }
   _wantKb(v) {
     if (v !== this._kb) { this._kb = v; this._h('wantKeyboard', v); }
@@ -1721,7 +2019,11 @@ export class ScreenOS {
     const r = route.replace(/[?#].*$/, '').replace(/\/+$/, '') || '/';
     const parts = r.split('/').filter(Boolean);
     const head = parts[0] || '';
+    const app = this.apps.find((a) => a.route === r) || (head === 'games' && parts[1] ? this._app(parts[1]) : null);
+    if (app) { this._openWindow('app:' + app.id, o); return true; }
     switch (head) {
+      case 'games': this._openWindow(parts[1] === 'mines' ? 'mines' : 'games', o); return true;
+      case 'display': this._openWindow('display', o); return true;
       case '': this._openWindow('welcome', o); return true;
       case 'projects': case 'portfolio': {
         const id = parts[1] && this.PROJECTS.some((p) => p.id === parts[1]) ? parts[1] : null;
@@ -1776,7 +2078,7 @@ export class ScreenOS {
     const r = this.wr(w);
     const act = w === this.active;
     this.hit(r.x, r.y, r.w, r.h, { id: w.id + ':frame', win: w, cursor: 'arrow' });
-    const cr = this._chrome(r, this._title(w), KINDS[w.kind].icon, act, {
+    const cr = this._chrome(r, this._title(w), this._kind(w.kind).icon, act, {
       win: w, idp: w.id,
       titleHit: { id: w.id + ':title', win: w, cursor: 'arrow', onDown: (x, y) => this._titleDown(w, x, y) },
       close: () => this._close(w),
@@ -1785,10 +2087,12 @@ export class ScreenOS {
       min: () => this._minimize(w),
     });
     w.cr = cr;
+    if (w.app) return this._drawAppWindow(w, cr, r);
     this.pushClip(cr.x, cr.y, cr.w, cr.h);
     const fn = {
       welcome: this._drawWelcome, projects: this._drawProjects, about: this._drawAbout, resume: this._drawResume2,
       contact: this._drawContact, terminal: this._drawTerminal, mines: this._drawMines, recycle: this._drawRecycle,
+      games: this._drawGames, display: this._drawDisplay,
     }[w.kind];
     try { fn.call(this, w, cr); } catch (e) { if (typeof console !== 'undefined') console.error(e); }
     this.popClip();
@@ -1920,7 +2224,7 @@ export class ScreenOS {
         this.fr(px + B * 2, ty, pw - B * 4, B, '#d8d0a0');
         const isz = fs.sm * 1.9;
         this.icon('bulb', px + 10, ty + (tipH - isz) / 2, isz);
-        const tip = TIPS[this.tipIdx % TIPS.length];
+        const tip = this._tip();
         this.txt(this.ellipsis(tip, pw - isz - 34, fs.sm), px + isz + 16, ty + tipH / 2, fs.sm, '#333333');
         this.hit(px + B * 2, ty, pw - B * 4, tipH, { id: 'w:tipstrip', win: w, cursor: 'hand', tip: 'Next tip', onClick: () => { this.tipIdx++; this.sceneDirty = true; } });
       }
@@ -1950,7 +2254,7 @@ export class ScreenOS {
     this.fr(px + B * 2, tipY, pw - B * 4, B, '#d8d0a0');
     this.icon('bulb', ix - 4, tipY + 10, 32);
     this.txt('Did you know...', ix + 34, tipY + 15, fs.ui, C.black, { weight: 700 });
-    const tip = TIPS[this.tipIdx % TIPS.length];
+    const tip = this._tip();
     this.txt(this.ellipsis(tip, iw - 36, fs.sm + 0.5), ix + 34, tipY + 34, fs.sm + 0.5, '#333333');
 
     const bx = px + pw + pad;
@@ -2203,7 +2507,7 @@ export class ScreenOS {
     P('');
     P('Available commands:');
     P('  help   dir   open <project>   resume   contact');
-    P('  about  mines   cls   ver   exit');
+    P('  about  games   mines   paint   cls   exit');
     P('');
     P('Try "dir" to list my projects.');
     P('');
@@ -2257,7 +2561,7 @@ export class ScreenOS {
       else if (hits.length > 1) this._termPrint(w, hits.map((p) => p.id).join('  '));
       return;
     }
-    const cmds = ['help', 'dir', 'open ', 'resume', 'contact', 'about', 'mines', 'cls', 'ver', 'exit'];
+    const cmds = ['help', 'dir', 'open ', 'resume', 'contact', 'about', 'games', 'mines', 'paint', 'taskmgr', 'cls', 'ver', 'exit', ...this.apps.map((a) => a.id)];
     const hits = cmds.filter((c) => c.startsWith(v.toLowerCase()));
     if (v && hits.length === 1) w.data.input = hits[0];
   }
@@ -2297,7 +2601,10 @@ export class ScreenOS {
         P('resume            open my resume (PDF)');
         P('contact           where to find me');
         P('about             a bit about me');
+        P('games             open the Games folder');
         P('mines             play Mines');
+        P('paint             open pboyPaint');
+        for (const a of this.apps) if (!a.accessory) P(a.id.padEnd(18, ' ') + 'play ' + a.title);
         P('cls               clear the screen');
         P('ver               version info');
         P('exit              close this window');
@@ -2322,7 +2629,9 @@ export class ScreenOS {
         if (!arg) { P('Usage: open <project>. Try "dir" first.'); P(''); break; }
         const a = arg.toLowerCase();
         if (['resume', 'resume.pdf'].includes(a)) return this._termRun(w, 'resume');
-        if (['mines', 'contact', 'about'].includes(a)) return this._termRun(w, a);
+        if (['mines', 'contact', 'about', 'games', 'paint'].includes(a)) return this._termRun(w, a);
+        const ap = this._app(a);
+        if (ap) return this._termRun(w, ap.id);
         if (a === 'projects' || a === 'my projects') { P('Opening My Projects...'); P(''); this._openWindow('projects', { page: null }); break; }
         const p = this._findProject(a);
         if (!p) { P('File not found - ' + arg); P(''); break; }
@@ -2351,6 +2660,21 @@ export class ScreenOS {
         P('');
         this._openWindow('mines', {});
         break;
+      case 'games':
+        P('Opening C:\\Games...');
+        P('');
+        this._openWindow('games', {});
+        break;
+      case 'paint': case 'mspaint': case 'pbrush':
+        P('Starting pboyPaint...');
+        P('');
+        this._openWindow('app:paint', {});
+        break;
+      case 'taskmgr': case 'taskman': case 'kill':
+        P('Opening Close Program...');
+        P('');
+        this._showCloseProgram();
+        break;
       case 'cls': case 'clear': w.data.lines = []; break;
       case 'ver': P(''); P('pboy91 Version 4.51. It works on my machine.'); P(''); break;
       case 'exit': case 'quit': this._close(w); break;
@@ -2359,6 +2683,7 @@ export class ScreenOS {
       case 'hi': case 'hello': case 'hey': P('Hi! Type "help" to see what I can do.'); P(''); break;
       case 'format': case 'del': case 'rm': case 'deltree': P('Access denied. Nice try though.'); P(''); break;
       default:
+        if (this._app(cmd)) { P('Starting ' + this._app(cmd).title + '...'); P(''); this._openWindow('app:' + cmd, {}); break; }
         if (this._findProject(cmd) && this._findProject(cmd).id === cmd) return this._termRun(w, 'open ' + cmd);
         P('Bad command or file name');
         P('');
@@ -2677,45 +3002,817 @@ export class ScreenOS {
 
   // ------------------------------------------------------------ screensaver
 
-  _startSaver() {
-    const doors = [];
-    for (let i = 0; i < 26; i++) doors.push(this._newDoor(true));
-    this.saver = { doors, last: 0, ax: this.mouse.x, ay: this.mouse.y };
+  _startSaver(kind) {
+    kind = kind || this.saverKind;
+    if (!kind || kind === 'none') return;
+    this.saver = { st: this._saverNew(kind, this.IW, this.IH), last: 0, ax: this.mouse.x, ay: this.mouse.y };
     this.menu = null;
+    this.ctxMenu = null;
     this.tip = null;
+    if (this.appCap) { this._appPointer(this.appCap, 'leave', 0, 0); this.appCap = null; }
     this._wantKb(false);
     this.sceneDirty = true;
   }
   _newDoor(any) {
     return { x: (Math.random() - 0.5) * 2, y: (Math.random() - 0.5) * 2, z: any ? 0.15 + Math.random() * 0.85 : 1 };
   }
-  _stepSaver() {
-    for (let i = 0; i < this.saver.doors.length; i++) {
-      const d = this.saver.doors[i];
-      d.z -= 0.0085;
-      if (d.z <= 0.06) { const n = this._newDoor(false); d.x = n.x; d.y = n.y; d.z = n.z; }
-    }
-  }
-  _drawSaver() {
-    const g = this.g;
-    g.fillStyle = '#000';
-    g.fillRect(0, 0, this.CW, this.CH);
-    const ds = this.saver.doors.slice().sort((a, b) => b.z - a.z);
-    const cx = this.W / 2, cy = this.H / 2;
-    for (const d of ds) {
-      const sx = cx + (d.x / d.z) * this.W * 0.25, sy = cy + (d.y / d.z) * this.H * 0.25;
-      const h = 14 / d.z;
-      if (sx < -h || sy < -h || sx > this.W + h || sy > this.H + h) continue;
-      g.globalAlpha = clamp((1 - d.z) * 2.2, 0, 1);
-      this.door(sx - h * 0.34, sy - h / 2, h);
-    }
-    g.globalAlpha = 1;
-  }
+  _stepSaver() { this._saverStep(this.saver.st); }
+  _drawSaver() { this._saverPaint(this.g, this.saver.st, this.m, this.m, null); }
   _endSaver() {
     this.saver = null;
     this.lastInput = this.now;
     this._syncKb();
     this.sceneDirty = true;
+  }
+
+  // ------------------------------------------------------------ storage
+
+  _load(key) {
+    try { const v = typeof localStorage !== 'undefined' && localStorage.getItem(STORE + key); return v ? JSON.parse(v) : null; } catch (e) { return null; }
+  }
+  _save(key, v) {
+    try { if (typeof localStorage !== 'undefined') { if (v == null) localStorage.removeItem(STORE + key); else localStorage.setItem(STORE + key, JSON.stringify(v)); } } catch (e) { /* private mode */ }
+  }
+  _sfx(name) { try { const a = this.audio; if (a && typeof a.sfx === 'function') a.sfx(name); } catch (e) { /* */ } }
+
+  // --------------------------------------------------------------- apps
+
+  _app(id) { return this.apps.find((a) => a.id === id) || null; }
+  _kind(kind) {
+    if (KINDS[kind]) return KINDS[kind];
+    if (typeof kind === 'string' && kind.startsWith('app:')) {
+      const a = this._app(kind.slice(4));
+      if (a) return { title: a.title, icon: 'app:' + a.id, w: 480, h: 360 };
+    }
+    return null;
+  }
+  _games() {
+    const out = [{ id: 'mines', kind: 'mines', title: 'Mines', icon: 'mine', tip: "Don't click the mines" }];
+    for (const a of this.apps) if (!a.accessory) out.push({ id: a.id, kind: 'app:' + a.id, title: a.title, icon: 'app:' + a.id, tip: a.tip || 'Play ' + a.title });
+    return out;
+  }
+  _tips() {
+    const g = this._games().length > 1;
+    return TIPS.filter((t) => typeof t === 'string' || ((!t.games || g) && (!t.desk || !this.phone) && (!t.phone || this.phone))).map((t) => (typeof t === 'string' ? t : t.t));
+  }
+  _tip() { const T = this._tips(); return T[this.tipIdx % T.length]; }
+
+  _appEnv(w, spec) {
+    const os = this;
+    return {
+      audio: this.audio,
+      data: { OWNER: this.OWNER, LINKS: this.LINKS, PROJECTS: this.PROJECTS },
+      openUrl: (u) => this._h('openUrl', u),
+      close: () => { if (this.windows.includes(w)) this._close(w); },
+      setTitle: (t) => { w.data.title = t == null ? null : String(t); this.sceneDirty = true; },
+      get phone() { return os.phone; },
+      id: spec.id,
+    };
+  }
+
+  _tickApps(now) {
+    this._syncAppFocus();
+    for (const w of this.windows.slice()) {
+      if (!w.app || w.min) continue;
+      let need = false;
+      try { need = !!(w.app.update && w.app.update(now)); } catch (e) { this._appCrash(w, e); continue; }
+      if (need) w.appNeeds = true;
+    }
+    const dw = this._win('display');
+    if (dw && !dw.min && dw.data.tab === 'saver' && dw.data.pv && !this.saver && now - (dw.data.pvLast || 0) >= 40) {
+      dw.data.pvLast = now;
+      this._saverStep(dw.data.pv);
+      dw.data.pvNeeds = true;
+    }
+  }
+
+  _syncAppFocus() {
+    for (const w of this.windows) {
+      if (!w.app) continue;
+      const want = w === this.active && !w.min && !this.dialog && !this.saver && this._phase === 'desktop';
+      if (!!w.appFocused !== want) {
+        w.appFocused = want;
+        try { if (w.app.focus) w.app.focus(want); } catch (e) { /* */ }
+        if (!want && this.keyTarget === w) this.keyTarget = null;
+      }
+    }
+  }
+
+  _appKey(w, e, type) {
+    const app = w.app;
+    if (!app || typeof app.key !== 'function') return false;
+    const ev = {
+      key: e.key, code: e.code || '', type, repeat: !!e.repeat,
+      ctrlKey: !!e.ctrlKey, shiftKey: !!e.shiftKey, altKey: !!e.altKey, metaKey: !!e.metaKey,
+    };
+    if (type === 'keydown') this.keyTarget = w;
+    try { return !!app.key(ev); } catch (er) { this._appCrash(w, er); return false; }
+  }
+
+  _appPointer(w, type, x, y, button = 0) {
+    const f = w.appFull;
+    if (!w.app || typeof w.app.pointer !== 'function' || !f) return;
+    try { w.app.pointer(type, x - f.x, y - f.y, button); } catch (e) { this._appCrash(w, e); }
+    this.cursorDirty = true;
+  }
+
+  _appCrash(w, err) {
+    if (typeof console !== 'undefined') console.error(err);
+    if (!this.windows.includes(w)) return;
+    const title = this._title(w);
+    this._close(w);
+    this._msgBox(title, title + ' has performed an illegal operation and will be shut down.', 'err');
+  }
+
+  _devRect(r) {
+    const x0 = this.X(r.x), y0 = this.X(r.y);
+    return { x: x0, y: y0, w: this.X(r.x + r.w) - x0, h: this.X(r.y + r.h) - y0 };
+  }
+  _clipToScreen(d) {
+    const x0 = Math.max(d.x, this.m), y0 = Math.max(d.y, this.m);
+    const x1 = Math.min(d.x + d.w, this.m + this.IW), y1 = Math.min(d.y + d.h, this.m + this.IH);
+    return { x: x0, y: y0, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0) };
+  }
+
+  _drawAppWindow(w, cr, r) {
+    w.appFull = this._devRect(cr);
+    w.appRect = this._clipToScreen(w.appFull);
+    this.hit(cr.x, cr.y, cr.w, cr.h, { id: w.id + ':app', win: w, app: w, cursor: 'arrow' });
+    w.grip = !!(w.app.resizable && !w.max && !this.phone);
+    this._paintApp(w);
+    if (w.grip) {
+      this.hit(r.x + r.w - 13, r.y + r.h - 13, 13, 13, {
+        id: w.id + ':grip', win: w, cursor: 'size',
+        onDown: (x, y) => { this.drag = { w, resize: true, sx: x, sy: y, ow: w.w, oh: w.h }; },
+      });
+    }
+    this.live.push({ w, r: w.appRect, lr: cr, fast: false, need: () => !!w.appNeeds, paint: () => this._paintApp(w) });
+  }
+
+  _paintApp(w) {
+    const r = w.appRect, f = w.appFull;
+    w.appNeeds = false;
+    if (!r || !f || r.w <= 0 || r.h <= 0 || !w.app) return;
+    const g = this.g;
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = 1;
+    g.beginPath();
+    g.rect(r.x, r.y, r.w, r.h);
+    g.clip();
+    g.fillStyle = C.face;
+    g.fillRect(r.x, r.y, r.w, r.h);
+    g.imageSmoothingEnabled = false;
+    let err = null;
+    try { w.app.draw(g, { x: f.x, y: f.y, w: f.w, h: f.h }, this.now); } catch (e) { err = e; }
+    g.restore();
+    if (err) { this._appCrash(w, err); return; }
+    if (w.grip) this._drawGrip(f);
+  }
+
+  _drawGrip(f) {
+    const g = this.g, s = this.b;
+    const x1 = f.x + f.w, y1 = f.y + f.h;
+    for (let i = 0; i < 3; i++) {
+      const len = (3 + i * 3) * s;
+      for (let t = 0; t < len; t += s) {
+        g.fillStyle = C.white; g.fillRect(x1 - len + t - s, y1 - t - s, s, s);
+        g.fillStyle = C.shadow; g.fillRect(x1 - len + t, y1 - t - s, s, s);
+      }
+    }
+  }
+
+  _markFast() {
+    const blocked = this.anims.length || this.dialog || this.iconDrag || (this.drag && !this.drag.scroll) || this.saver;
+    const ov = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    const task = { x: 0, y: this.H - this.M.taskH, w: this.W, h: this.M.taskH };
+    for (const L of this.live) {
+      let ok = !blocked && !L.w.opening && !ov(L.lr, task);
+      if (ok) for (const q of this.windows) if (q !== L.w && !q.min && q.z > L.w.z && ov(this.wr(q), L.lr)) { ok = false; break; }
+      if (ok) for (const o of this.overlays) if (ov(o, L.lr)) { ok = false; break; }
+      L.fast = ok;
+    }
+  }
+
+  // ------------------------------------------------------- desktop icons
+
+  _desktopIcons() {
+    const out = [];
+    const many = this._games().length > 1;
+    for (const ic of DESKTOP_ICONS) {
+      if (ic.id === 'mines' && many) out.push({ id: 'games', label: 'Games', icon: 'games', tip: 'Mines and friends' });
+      else out.push(ic);
+    }
+    // new things go after the Recycle Bin, so they start a fresh column and catch the eye
+    for (const a of this.apps) if (!a.accessory && a.desktopIcon) out.push({ id: 'app:' + a.id, label: a.title, icon: 'app:' + a.id, tip: a.tip || 'Play ' + a.title, shortcut: true });
+    for (const a of this.apps) if (a.accessory && a.desktopIcon) out.push({ id: 'app:' + a.id, label: a.title, icon: 'app:' + a.id, tip: a.tip || a.title });
+    return out;
+  }
+
+  _iconGrid() {
+    const M = this.M;
+    if (this.phone) return { cols: 4, rows: Math.max(1, Math.floor((this.H - M.taskH - 8 - 60) / M.cellH) + 1) };
+    return { cols: Math.max(1, Math.floor((this.W - 8) / M.cellW)), rows: Math.max(1, Math.floor((this.H - M.taskH - 12) / M.cellH)) };
+  }
+
+  _iconLayout() {
+    const icons = this._desktopIcons();
+    const fam = this.phone ? 'p' : 'd';
+    const saved = this.iconCells[fam] || {};
+    const { cols, rows } = this._iconGrid();
+    const used = new Set();
+    const out = [];
+    for (const ic of icons) {
+      const s = saved[ic.id];
+      if (!Array.isArray(s)) continue;
+      const c = clamp(s[0] | 0, 0, cols - 1), r = clamp(s[1] | 0, 0, rows - 1);
+      if (used.has(c + ',' + r)) continue;
+      used.add(c + ',' + r);
+      out.push({ ic, c, r });
+    }
+    let i = 0;
+    for (const ic of icons) {
+      if (out.some((o) => o.ic === ic)) continue;
+      let c, r;
+      do {
+        if (this.phone) { c = i % cols; r = Math.floor(i / cols); } else { r = i % rows; c = Math.floor(i / rows); }
+        i++;
+      } while (used.has(c + ',' + r) && i < 400);
+      used.add(c + ',' + r);
+      out.push({ ic, c, r });
+    }
+    const M = this.M;
+    for (const o of out) { o.x = 8 + o.c * M.cellW; o.y = 8 + o.r * M.cellH; }
+    return out;
+  }
+
+  _dropIcon(d) {
+    const M = this.M;
+    const { cols, rows } = this._iconGrid();
+    const gx = d.x - d.ox, gy = d.y - d.oy;
+    const c = clamp(Math.round((gx - 8) / M.cellW), 0, cols - 1), r = clamp(Math.round((gy - 8) / M.cellH), 0, rows - 1);
+    const lay = this._iconLayout();
+    const me = lay.find((o) => o.ic.id === d.id);
+    if (!me) return;
+    const other = lay.find((o) => o !== me && o.c === c && o.r === r);
+    if (other && other.ic.id === 'recycle') {
+      this._a('error');
+      this._msgBox('Recycle Bin', "You can't throw away " + me.ic.label + '. Ian still needs it.', 'bin');
+      return;
+    }
+    if (other) { other.c = me.c; other.r = me.r; }
+    me.c = c; me.r = r;
+    const map = {};
+    for (const o of lay) map[o.ic.id] = [o.c, o.r];
+    this.iconCells[this.phone ? 'p' : 'd'] = map;
+    this._save('icons', this.iconCells);
+    this._sfx('click2');
+  }
+
+  _arrangeIcons() {
+    this.iconCells = {};
+    this._save('icons', null);
+    this.sceneDirty = true;
+  }
+
+  _openIcon(ic, from) {
+    if (ic.id === 'games') return this._openWindow('games', { from });
+    return this._openWindow(ic.id, { from });
+  }
+
+  _drawIconCell(ic, x, y, o = {}) {
+    const g = this.g, M = this.M, fs = M.fs.ui;
+    const id = 'icon:' + ic.id;
+    const hot = !o.ghost && (this.hot(id) || this.down(id));
+    const ix = x + (M.cellW - 32) / 2, iy = y + 4;
+    this.icon(ic.icon, ix, iy, 32);
+    if (ic.shortcut) {
+      // the little shortcut arrow in the corner
+      const s = 11;
+      this.fr(ix, iy + 32 - s, s, s, C.black);
+      this.fr(ix + this.B, iy + 32 - s + this.B, s - this.B * 2, s - this.B * 2, C.white);
+      this.glyph(['..BBB', '...BB', '..B.B', '.B...', 'B....'], ix + s / 2, iy + 32 - s / 2, C.black, Math.max(1, Math.round(this.k)));
+    }
+    if (!o.ghost && this.down(id)) { g.globalAlpha = 0.45; this.fr(ix, iy, 32, 32, C.navy); g.globalAlpha = 1; }
+    const lines = this.wrap(ic.label, M.cellW - 6, fs);
+    const lh = fs * 1.3;
+    lines.forEach((ln, j) => {
+      const w = this.tw(ln, fs) + 6;
+      const ly = iy + 38 + j * lh;
+      if (hot || o.ghost) this.fr(x + (M.cellW - w) / 2, ly, w, lh, C.navy);
+      else {
+        g.globalAlpha = 0.45;
+        this.txt(ln, x + M.cellW / 2 + 1 / this.k * this.b, ly + lh / 2 + this.B, fs, '#003838', { align: 'center' });
+        g.globalAlpha = 1;
+      }
+      this.txt(ln, x + M.cellW / 2, ly + lh / 2, fs, '#ffffff', { align: 'center' });
+    });
+    return { ix, iy, h: 38 + lh * lines.length + 6 };
+  }
+
+  // -------------------------------------------------------- context menus
+
+  _openCtx(kind, x, y, ic) {
+    const items = [];
+    if (kind === 'icon' && ic) {
+      items.push({ label: 'Open', bold: true, go: () => this._openIcon(ic) });
+      items.push({ sep: true });
+    }
+    if (kind === 'desk' || kind === 'icon') {
+      items.push({ label: 'Arrange Icons', go: () => this._arrangeIcons() });
+      items.push({ label: 'Refresh', go: () => { this.refreshUntil = this.now + 170; this.sceneDirty = true; } });
+      items.push({ sep: true });
+      items.push({ label: 'Properties', go: () => this._openWindow('display', {}) });
+    } else if (kind === 'task') {
+      items.push({ label: 'Cascade Windows', go: () => this._cascade() });
+      items.push({ label: 'Minimize All Windows', go: () => { for (const w of this.windows) if (!w.min) this._minimize(w); } });
+      items.push({ sep: true });
+      items.push({ label: 'Close Program...', go: () => this._showCloseProgram() });
+    }
+    this.ctxMenu = { x, y, items };
+    this.menu = null;
+    this.tip = null;
+    this._sfx('click2');
+    this.sceneDirty = true;
+  }
+
+  _cascade() {
+    const list = this.windows.filter((w) => !w.min).sort((a, b) => a.z - b.z);
+    list.forEach((w, i) => {
+      if (!this.phone) { w.max = false; w.forced = false; }
+      w.x = 12 + i * 26; w.y = 10 + i * 24;
+      this._clampWin(w);
+    });
+    this.sceneDirty = true;
+  }
+
+  _drawCtx() {
+    const cm = this.ctxMenu, B = this.B;
+    const fs = this.phone ? this.M.fs.ui : 12;
+    const ih = this.phone ? 30 : 22, sepH = 8;
+    let tw = 0;
+    for (const it of cm.items) if (!it.sep) tw = Math.max(tw, this.tw(it.label, fs, it.bold ? 700 : 400));
+    const w = tw + 46, h = cm.items.reduce((s, it) => s + (it.sep ? sepH : ih), 0) + B * 6;
+    const x = clamp(cm.x, 2, this.W - w - 2), y = cm.y + h > this.H - 2 ? Math.max(2, cm.y - h) : cm.y;
+    this.fr(x, y, w, h, C.face);
+    this.bevel(x, y, w, h, 'window');
+    this.hit(x, y, w, h, { id: 'ctx:bg', ctx: true });
+    this.overlays.push({ x, y, w, h });
+    let cy = y + B * 3;
+    const ix = x + B * 3, iw = w - B * 6;
+    cm.items.forEach((it, i) => {
+      if (it.sep) {
+        this.fr(ix + 2, cy + sepH / 2 - B, iw - 4, B, C.shadow);
+        this.fr(ix + 2, cy + sepH / 2, iw - 4, B, C.white);
+        cy += sepH;
+        return;
+      }
+      const id = 'ctx:' + i;
+      const on = this.hot(id);
+      if (on) this.fr(ix, cy, iw, ih, C.navy);
+      this.txt(it.label, ix + 20, cy + ih / 2, fs, on ? '#ffffff' : C.black, { weight: it.bold ? 700 : 400 });
+      this.hit(ix, cy, iw, ih, { id, ctx: true, cursor: 'hand', onClick: () => { this.ctxMenu = null; this._sfx('click2'); it.go(); this.sceneDirty = true; } });
+      cy += ih;
+    });
+  }
+
+  // --------------------------------------------------------- message box
+
+  _msgBox(title, text, icon = 'err') {
+    this.dialog = { type: 'msg', title, text, icon };
+    this.menu = null;
+    this.ctxMenu = null;
+    this._wantKb(false);
+    this.sceneDirty = true;
+  }
+
+  _drawMsg() {
+    const d = this.dialog, M = this.M, B = this.B, fs = M.fs.body;
+    const w = Math.min(this.W - 16, this.phone ? 340 : 340);
+    const tx = 62, textW = w - B * 6 - tx - 16;
+    const lines = this.wrap(d.text, textW, fs);
+    const lh = fs * 1.45;
+    const bh = this.phone ? 30 : 26;
+    const h = Math.max(lines.length * lh, 36) + M.titleH + B * 7 + 28 + bh + 18;
+    const x = (this.W - w) / 2, y = Math.max(4, (this.H - M.taskH - h) / 2);
+    this._chrome({ x, y, w, h }, d.title, d.icon === 'err' ? 'err' : d.icon, true, { dialog: true, close: () => this._dialogNo() });
+    const cx = x + B * 3, cy = y + B * 3 + M.titleH;
+    this.icon(d.icon, cx + 14, cy + 14, 32);
+    const textH = lines.length * lh;
+    this.para(d.text, cx + tx, cy + 14 + Math.max(0, (32 - textH) / 2), textW, fs, C.black);
+    const bw = 84;
+    this.button('dlg:ok', x + (w - bw) / 2, y + h - B * 3 - bh - 12, bw, bh, 'OK', { primary: true, dialog: true, onClick: () => this._dialogNo() });
+  }
+
+  // ------------------------------------------------------- close program
+
+  _showCloseProgram() {
+    this.menu = null;
+    this.ctxMenu = null;
+    this.dialog = { type: 'closeprog', sel: 0, note: null, scroll: 0 };
+    this._wantKb(false);
+    this._sfx('click2');
+    this.sceneDirty = true;
+  }
+
+  _cpRows() {
+    const rows = this.windows.slice().sort((a, b) => a.order - b.order).map((w) => ({ kind: 'win', w, label: this._title(w) }));
+    rows.push({ kind: 'sleep', label: "Ian's sleep schedule [Not responding]" });
+    rows.push({ kind: 'side', label: 'Side project #' + this._sideProject });
+    rows.push({ kind: 'coffee', label: 'Coffee.exe' });
+    rows.push({ kind: 'explorer', label: 'Explorer' });
+    return rows;
+  }
+
+  _cpEnd() {
+    const d = this.dialog;
+    const rows = this._cpRows();
+    const row = rows[clamp(d.sel, 0, rows.length - 1)];
+    if (!row) return;
+    if (row.kind === 'win') {
+      d.note = row.label + ' was ended. It took it well.';
+      this._close(row.w);
+      this._sfx('click2');
+    } else if (row.kind === 'sleep') {
+      d.note = "Ian's sleep schedule is not responding. It never has.";
+      this._a('error');
+    } else if (row.kind === 'side') {
+      d.note = 'Side project #' + this._sideProject + ' ended. Side project #' + (this._sideProject + 1) + ' started on its own.';
+      this._sideProject++;
+      this._sfx('pickup');
+    } else if (row.kind === 'coffee') {
+      d.note = "Coffee.exe can't be ended. Ian runs on it.";
+      this._a('error');
+    } else if (row.kind === 'explorer') {
+      d.note = 'Ending Explorer would take the desktop with it. Maybe later.';
+      this._a('error');
+    }
+    d.sel = clamp(d.sel, 0, this._cpRows().length - 1);
+    this.sceneDirty = true;
+  }
+
+  _drawCloseProgram() {
+    const d = this.dialog, M = this.M, B = this.B, fs = M.fs;
+    const w = this.phone ? this.W - 12 : 360, h = this.phone ? this.H - M.taskH - 10 : 330;
+    const x = (this.W - w) / 2, y = Math.max(4, (this.H - M.taskH - h) / 2);
+    this._chrome({ x, y, w, h }, 'Close Program', 'monitor', true, { dialog: true, close: () => this._dialogNo() });
+    const pad = this.phone ? 8 : 10;
+    const cx = x + B * 3 + pad, cw = w - B * 6 - pad * 2;
+    const top = y + B * 3 + M.titleH + pad;
+    const bh = this.phone ? 30 : 26;
+    const by = y + h - B * 3 - pad - bh;
+    const note = d.note || 'WARNING: Pressing CTRL+ALT+DEL again will restart pboy91. Unsaved side projects will be lost.';
+    const nlines = this.wrap(note, cw, fs.sm);
+    const noteH = Math.max(2, nlines.length) * fs.sm * 1.4;
+    const rows = this._cpRows();
+    const rh = this.phone ? 22 : 19;
+    // whole rows only, and keep the selection in view
+    const vis = Math.max(1, Math.floor((by - pad - noteH - pad - top - B * 4) / rh));
+    const listH = vis * rh + B * 4;
+    if (d.sel < d.scroll) d.scroll = d.sel;
+    if (d.sel >= d.scroll + vis) d.scroll = d.sel - vis + 1;
+    d.scroll = clamp(d.scroll, 0, Math.max(0, rows.length - vis));
+    this.fr(cx, top, cw, listH, '#ffffff');
+    this.bevel(cx, top, cw, listH, 'field');
+    this.pushClip(cx + B * 2, top + B * 2, cw - B * 4, listH - B * 4);
+    rows.forEach((row, i) => {
+      const ry = top + B * 2 + (i - d.scroll) * rh;
+      const on = i === d.sel;
+      if (on) this.fr(cx + B * 2, ry, cw - B * 4, rh, C.navy);
+      this.txt(this.ellipsis(row.label, cw - 20, fs.ui), cx + B * 2 + 6, ry + rh / 2, fs.ui, on ? '#ffffff' : C.black);
+      this.hit(cx + B * 2, ry, cw - B * 4, rh, { id: 'cp:row' + i, dialog: true, cursor: 'hand', onDown: () => { d.sel = i; this.sceneDirty = true; } });
+    });
+    this.popClip();
+    this.para(note, cx, top + listH + pad, cw, fs.sm, d.note ? '#000080' : C.black, { lh: 1.4 });
+    const bw = (cw - 16) / 3;
+    this.button('cp:end', cx, by, bw, bh, 'End Task', { primary: true, dialog: true, onClick: () => this._cpEnd() });
+    this.button('cp:shut', cx + bw + 8, by, bw, bh, 'Shut Down', { dialog: true, onClick: () => this._showShutdownDialog() });
+    this.button('cp:cancel', cx + (bw + 8) * 2, by, bw, bh, 'Cancel', { dialog: true, onClick: () => this._dialogNo() });
+  }
+
+  // ------------------------------------------------------------ games folder
+
+  _drawGames(w, r) {
+    const M = this.M, B = this.B, fs = M.fs;
+    const tbH = 30;
+    const ax = r.x + 4, aw = r.w - 8;
+    this.fr(ax, r.y + 4, aw, tbH - 8, '#ffffff');
+    this.bevel(ax, r.y + 4, aw, tbH - 8, 'field');
+    this.icon('games', ax + 5, r.y + (tbH - 16) / 2, 16);
+    this.txt('C:\\Games', ax + 26, r.y + tbH / 2, fs.ui, C.black);
+    const stH = this.phone ? 24 : 22;
+    const bodyY = r.y + tbH, bodyH = r.h - tbH - stH - 2;
+    this.bevel(r.x + 2, bodyY, r.w - 4, bodyH, 'field');
+    const inner = { x: r.x + 2 + B * 2, y: bodyY + B * 2, w: r.w - 4 - B * 4, h: bodyH - B * 4 };
+    const games = this._games();
+    let hovered = null;
+    this._scrollArea(w, 'grid', inner.x, inner.y, inner.w, inner.h, (x, y0, wd) => {
+      const cellW = this.phone ? 86 : 96, cellH = this.phone ? 76 : 84;
+      const cols = Math.max(1, Math.floor((wd - 16) / cellW));
+      const gx = x + 8;
+      const y = y0 + 10;
+      games.forEach((gm, i) => {
+        const cx = gx + (i % cols) * cellW, cy = y + Math.floor(i / cols) * cellH;
+        const id = 'game:' + gm.id;
+        const hot = this.hot(id), dn = this.down(id);
+        if (hot) hovered = gm;
+        const isz = this.phone ? 34 : 40;
+        const ix = cx + (cellW - isz) / 2, iy = cy + 4;
+        this.icon(gm.icon, ix, iy, isz);
+        if (dn) { this.g.globalAlpha = 0.4; this.fr(ix, iy, isz, isz, C.navy); this.g.globalAlpha = 1; }
+        const lines = this.wrap(gm.title, cellW - 8, fs.ui).slice(0, 2);
+        const lh = fs.ui * 1.3;
+        lines.forEach((ln, j) => {
+          const lw = this.tw(ln, fs.ui) + 6;
+          const ly = iy + isz + 5 + j * lh;
+          if (hot || dn) this.fr(cx + (cellW - lw) / 2, ly, lw, lh, C.navy);
+          this.txt(ln, cx + cellW / 2, ly + lh / 2, fs.ui, hot || dn ? '#ffffff' : C.black, { align: 'center' });
+        });
+        this.hit(cx + 4, cy, cellW - 8, cellH - 6, { id, win: w, cursor: 'hand', onClick: () => this._openWindow(gm.kind, { from: { x: ix, y: iy, w: isz, h: isz } }) });
+      });
+      return Math.ceil(games.length / cols) * cellH + 20;
+    });
+    const sy = r.y + r.h - stH;
+    this.bevel(r.x + 2, sy, r.w - 4, stH, 'thin');
+    const status = hovered ? hovered.title + ': ' + hovered.tip : games.length + ' object(s)';
+    this.txt(this.ellipsis(status, r.w - 20, fs.sm), r.x + 8, sy + stH / 2, fs.sm, C.black);
+  }
+
+  // ------------------------------------------------------ display properties
+
+  _initDisplay(w) {
+    w.data = { tab: 'bg', wall: this.wallKind, saver: this.saverKind, pv: null, pvLast: 0 };
+  }
+
+  _applyDisplay(w) {
+    this.wallKind = w.data.wall;
+    this.saverKind = w.data.saver;
+    this._save('display', { wall: this.wallKind, saver: this.saverKind });
+    this.sceneDirty = true;
+  }
+
+  _drawDisplay(w, r) {
+    const M = this.M, B = this.B, fs = M.fs, d = w.data;
+    const pad = this.phone ? 6 : 8;
+    const tabH = this.phone ? 22 : 20;
+    const bh = this.phone ? 28 : 24;
+    // tabs
+    const tabs = [['bg', 'Background'], ['saver', 'Screen Saver']];
+    let tx = r.x + pad;
+    const panelY = r.y + pad + tabH;
+    const panelH = r.y + r.h - pad - bh - pad - panelY;
+    const px = r.x + pad, pw = r.w - pad * 2;
+    this.fr(px, panelY, pw, panelH, C.face);
+    this.bevel(px, panelY, pw, panelH, 'raised');
+    for (const [id, label] of tabs) {
+      const on = d.tab === id;
+      const tw = this.tw(label, fs.ui) + 20;
+      const ty = on ? r.y + pad - 2 : r.y + pad;
+      const th = on ? tabH + 2 + B : tabH;
+      this.fr(tx, ty, tw, th, C.face);
+      this.fr(tx, ty, tw - B, B, C.white);
+      this.fr(tx, ty, B, th - (on ? 0 : B), C.white);
+      this.fr(tx + tw - B, ty + B, B, th - B * (on ? 1 : 2), C.black);
+      this.fr(tx + tw - B * 2, ty + B, B, th - B * (on ? 1 : 2), C.shadow);
+      if (on) this.fr(tx + B, panelY - B, tw - B * 3, B * 2, C.face);
+      this.txt(label, tx + 10, ty + th / 2 + (on ? -1 : 1), fs.ui, C.black);
+      this.hit(tx, ty, tw, th, { id: 'dp:tab:' + id, win: w, cursor: 'hand', onClick: () => { d.tab = id; d.pv = null; this.sceneDirty = true; } });
+      tx += tw - (on ? 0 : 0);
+    }
+    // monitor preview
+    const side = this.phone;
+    const inner = { x: px + 10, y: panelY + 10, w: pw - 20, h: panelH - 20 };
+    const monW = side ? Math.min(140, inner.w * 0.42) : 168;
+    const monH = Math.min(side ? inner.h : 140, monW * 0.83);
+    const mx = side ? inner.x : inner.x + (inner.w - monW) / 2, my = inner.y + (side ? Math.max(0, (inner.h - monH) / 2) : 0);
+    const standH = monH * 0.14;
+    const bodyH = monH - standH;
+    this.fr(mx + monW * 0.36, my + bodyH, monW * 0.28, standH * 0.55, '#a8a8a8');
+    this.fr(mx + monW * 0.22, my + bodyH + standH * 0.5, monW * 0.56, standH * 0.5, C.face);
+    this.bevel(mx + monW * 0.22, my + bodyH + standH * 0.5, monW * 0.56, standH * 0.5, 'thinUp');
+    this.fr(mx, my, monW, bodyH, C.face);
+    this.bevel(mx, my, monW, bodyH, 'raised');
+    const sx = mx + 10, sy = my + 9, sw = monW - 20, sh = bodyH - 24;
+    this.bevel(sx - B * 2, sy - B * 2, sw + B * 4, sh + B * 4, 'sunken');
+    this.fr(mx + monW - 20, my + bodyH - 10, 6, 3, '#20c020');
+    const dev = this._devRect({ x: sx, y: sy, w: sw, h: sh });
+    if (d.tab === 'bg') {
+      const wall = this._wallCanvas(d.wall);
+      const g = this.g;
+      g.save();
+      g.imageSmoothingEnabled = true;
+      g.drawImage(wall, dev.x, dev.y, dev.w, dev.h);
+      g.restore();
+      this.fr(sx, sy + sh - sh * 0.07, sw, sh * 0.07, C.face);
+      this.fr(sx, sy + sh - sh * 0.07, sw, B, C.white);
+      // a tiny window, so it reads as a desktop
+      this.fr(sx + sw * 0.3, sy + sh * 0.22, sw * 0.42, sh * 0.42, C.face);
+      this.fr(sx + sw * 0.3 + B, sy + sh * 0.22 + B, sw * 0.42 - B * 2, sh * 0.07, C.navy);
+    } else {
+      if (!d.pv || d.pv.kind !== d.saver || d.pv.w !== dev.w || d.pv.h !== dev.h) d.pv = this._saverNew(d.saver, dev.w, dev.h);
+      const reg = { w, r: this._clipToScreen(dev), lr: { x: sx, y: sy, w: sw, h: sh }, fast: false, need: () => !!d.pvNeeds, paint: () => { d.pvNeeds = false; this._saverPaint(this.g, d.pv, dev.x, dev.y, reg.r); } };
+      reg.paint();
+      this.live.push(reg);
+    }
+    // option list
+    const opts = d.tab === 'bg' ? WALLPAPERS : SAVERS;
+    const cur = d.tab === 'bg' ? d.wall : d.saver;
+    const lx = side ? mx + monW + 12 : inner.x, lw = side ? inner.x + inner.w - lx : inner.w - (d.tab === 'saver' ? 96 : 0);
+    const ly0 = side ? inner.y : my + monH + 12;
+    this.txt(d.tab === 'bg' ? 'Wallpaper:' : 'Screen saver:', lx, ly0 + 7, fs.ui, C.black);
+    const rh = this.phone ? 20 : 18;
+    const ly = ly0 + 16, lh = Math.min(opts.length * rh + B * 4 + 4, inner.y + inner.h - ly - (side && d.tab === 'saver' ? 34 : 0));
+    this.fr(lx, ly, lw, lh, '#ffffff');
+    this.bevel(lx, ly, lw, lh, 'field');
+    this.pushClip(lx + B * 2, ly + B * 2, lw - B * 4, lh - B * 4);
+    opts.forEach((o, i) => {
+      const oy = ly + B * 2 + 2 + i * rh;
+      const on = o.id === cur;
+      if (on) this.fr(lx + B * 2 + 2, oy, lw - B * 4 - 4, rh, C.navy);
+      this.txt(o.label, lx + B * 2 + 8, oy + rh / 2, fs.ui, on ? '#ffffff' : C.black);
+      this.hit(lx + B * 2, oy, lw - B * 4, rh, {
+        id: 'dp:opt:' + o.id, win: w, cursor: 'hand',
+        onClick: () => { if (d.tab === 'bg') d.wall = o.id; else { d.saver = o.id; d.pv = null; } this._sfx('click2'); this.sceneDirty = true; },
+      });
+    });
+    this.popClip();
+    if (d.tab === 'saver') {
+      const pbw = side ? lw : 84, pbh = this.phone ? 28 : 24;
+      const pbx = side ? lx : lx + lw + 10, pby = side ? ly + lh + 6 : ly;
+      this.button('dp:preview', pbx, pby, pbw, pbh, 'Preview', {
+        win: w, onClick: () => { if (d.saver !== 'none') this._startSaver(d.saver); },
+      });
+      if (!side) this.para('Starts after 90 seconds of nothing.', pbx, pby + pbh + 4, 88, fs.sm, '#404040', { lh: 1.3 });
+    }
+    // OK / Cancel / Apply
+    const bw = this.phone ? 76 : 72;
+    const by = r.y + r.h - pad - bh;
+    let bx = r.x + r.w - pad - bw * 3 - 12;
+    this.button('dp:ok', bx, by, bw, bh, 'OK', { primary: true, win: w, onClick: () => { this._applyDisplay(w); this._close(w); } });
+    bx += bw + 6;
+    this.button('dp:cancel', bx, by, bw, bh, 'Cancel', { win: w, onClick: () => this._close(w) });
+    bx += bw + 6;
+    this.button('dp:apply', bx, by, bw, bh, 'Apply', { win: w, onClick: () => this._applyDisplay(w) });
+  }
+
+  // ---------------------------------------------------------- wallpapers
+
+  _wallCanvas(kind) {
+    if (!this.wallCache) this.wallCache = new Map();
+    let c = this.wallCache.get(kind);
+    if (c) return c;
+    if (kind === 'sky') c = this.sky || (this.sky = this._buildSky());
+    else if (kind === 'doors') c = this._buildDoorsWall();
+    else if (kind === 'black') {
+      c = makeCanvas(8, 8, this.canvas);
+      const x = c.getContext('2d');
+      x.fillStyle = '#000'; x.fillRect(0, 0, 8, 8);
+    } else c = this._buildWall();
+    this.wallCache.set(kind, c);
+    return c;
+  }
+
+  _buildDoorsWall() {
+    const CW = this.IW, CH = this.IH, k = this.k;
+    const c = makeCanvas(CW, CH, this.canvas);
+    const x = c.getContext('2d');
+    const gr = x.createLinearGradient(0, 0, 0, CH);
+    gr.addColorStop(0, '#0d6169');
+    gr.addColorStop(1, '#063f45');
+    x.fillStyle = gr;
+    x.fillRect(0, 0, CW, CH);
+    const f = (a, b, w, h, col) => { x.fillStyle = col; x.fillRect(Math.round(a), Math.round(b), Math.max(1, Math.round(w)), Math.max(1, Math.round(h))); };
+    const sx = 64 * k, sy = 56 * k, dh = 15 * k;
+    let row = 0;
+    for (let y = 20 * k; y < CH + sy; y += sy, row++) {
+      for (let xx = (row % 2 ? sx / 2 : 0) + 24 * k; xx < CW + sx; xx += sx) {
+        x.globalAlpha = 0.18;
+        f(xx + k * 1.5, y + k * 1.5, dh * 0.68, dh, '#000000');
+        x.globalAlpha = 0.32;
+        this._door(f, xx, y, dh, { frame: '#03262a', leaf: '#d8ecee' });
+      }
+    }
+    x.globalAlpha = 1;
+    return c;
+  }
+
+  // ----------------------------------------------------- screen saver core
+
+  _saverNew(kind, w, h) {
+    const s = { kind, w, h, u: this.k * (w / this.IW), t: 0, items: [] };
+    if (kind === 'doors') for (let i = 0; i < 26; i++) s.items.push(this._newDoor(true));
+    else if (kind === 'stars') for (let i = 0; i < 260; i++) s.items.push({ x: (Math.random() - 0.5) * 2, y: (Math.random() - 0.5) * 1.6, z: 0.05 + Math.random() * 0.95 });
+    else if (kind === 'pipes') {
+      s.canvas = makeCanvas(Math.max(1, w), Math.max(1, h), this.canvas);
+      const x = s.canvas.getContext('2d');
+      x.fillStyle = '#000'; x.fillRect(0, 0, w, h);
+      s.gs = Math.max(6, Math.round(26 * s.u));
+      s.cols = Math.max(3, Math.floor(w / s.gs)); s.rows = Math.max(3, Math.floor(h / s.gs));
+      s.occ = new Uint8Array(s.cols * s.rows);
+      s.segs = 0;
+      s.pipe = null;
+    }
+    return s;
+  }
+
+  _saverStep(s) {
+    s.t++;
+    if (s.kind === 'doors') {
+      for (const d of s.items) { d.z -= 0.0085; if (d.z <= 0.06) Object.assign(d, this._newDoor(false)); }
+    } else if (s.kind === 'stars') {
+      for (const d of s.items) { d.z -= 0.012; if (d.z <= 0.03) { d.x = (Math.random() - 0.5) * 2; d.y = (Math.random() - 0.5) * 1.6; d.z = 1; } }
+    } else if (s.kind === 'pipes') { this._pipesStep(s); this._pipesStep(s); }
+  }
+
+  _pipesStep(s) {
+    const x = s.canvas.getContext('2d');
+    const COLS = ['#d02020', '#20a040', '#2050e0', '#e0c020', '#20b0c0', '#c040c0', '#e0e0e0'];
+    if (s.segs > s.cols * s.rows * 0.9) {
+      x.fillStyle = '#000'; x.fillRect(0, 0, s.w, s.h);
+      s.occ.fill(0); s.segs = 0; s.pipe = null;
+    }
+    const free = (c, r) => c >= 0 && r >= 0 && c < s.cols && r < s.rows && !s.occ[r * s.cols + c];
+    if (!s.pipe || s.pipe.len > 60) {
+      let c = 0, r = 0, n = 0;
+      do { c = Math.floor(Math.random() * s.cols); r = Math.floor(Math.random() * s.rows); } while (!free(c, r) && ++n < 60);
+      if (!free(c, r)) { s.segs = 1e9; return; }
+      s.pipe = { c, r, dir: Math.floor(Math.random() * 4), col: COLS[Math.floor(Math.random() * COLS.length)], len: 0 };
+      s.occ[r * s.cols + c] = 1;
+      this._pipeBall(s, x, c, r);
+    }
+    const p = s.pipe;
+    const D = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+    let dir = p.dir;
+    if (Math.random() < 0.28) dir = (dir + (Math.random() < 0.5 ? 1 : 3)) % 4;
+    let tries = [dir, (dir + 1) % 4, (dir + 3) % 4].filter((q) => free(p.c + D[q][0], p.r + D[q][1]));
+    if (!tries.length) { s.pipe = null; return; }
+    const nd = tries[0];
+    const nc = p.c + D[nd][0], nr = p.r + D[nd][1];
+    if (nd !== p.dir) this._pipeBall(s, x, p.c, p.r);
+    // segment from the centre of the old cell to the centre of the new one
+    const g = s.gs, t = Math.max(2, Math.round(g * 0.5));
+    const ax = p.c * g + g / 2, ay = p.r * g + g / 2, bx = nc * g + g / 2, by = nr * g + g / 2;
+    const horiz = nd % 2 === 0;
+    const x0 = Math.min(ax, bx) - (horiz ? 0 : t / 2), y0 = Math.min(ay, by) - (horiz ? t / 2 : 0);
+    const w = horiz ? Math.abs(bx - ax) : t, h = horiz ? t : Math.abs(by - ay);
+    const grad = horiz ? x.createLinearGradient(0, y0, 0, y0 + t) : x.createLinearGradient(x0, 0, x0 + t, 0);
+    grad.addColorStop(0, mix(p.col, '#000000', 0.45));
+    grad.addColorStop(0.35, mix(p.col, '#ffffff', 0.45));
+    grad.addColorStop(1, mix(p.col, '#000000', 0.6));
+    x.fillStyle = grad;
+    x.fillRect(Math.round(x0), Math.round(y0), Math.round(w), Math.round(h));
+    p.c = nc; p.r = nr; p.dir = nd; p.len++;
+    s.occ[nr * s.cols + nc] = 1;
+    s.segs++;
+  }
+
+  _pipeBall(s, x, c, r) {
+    const g = s.gs, cx = c * g + g / 2, cy = r * g + g / 2, rad = g * 0.36;
+    const col = s.pipe.col;
+    const gr = x.createRadialGradient(cx - rad * 0.35, cy - rad * 0.35, rad * 0.1, cx, cy, rad);
+    gr.addColorStop(0, mix(col, '#ffffff', 0.6));
+    gr.addColorStop(1, mix(col, '#000000', 0.45));
+    x.fillStyle = gr;
+    x.beginPath(); x.arc(cx, cy, rad, 0, Math.PI * 2); x.fill();
+  }
+
+  _saverPaint(g, s, ox, oy, clip) {
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    if (clip) { g.beginPath(); g.rect(clip.x, clip.y, clip.w, clip.h); g.clip(); }
+    g.globalAlpha = 1;
+    if (s.kind === 'pipes') { g.drawImage(s.canvas, ox, oy); g.restore(); return; }
+    g.fillStyle = '#000';
+    g.fillRect(ox, oy, s.w, s.h);
+    if (s.kind === 'doors') {
+      const ds = s.items.slice().sort((a, b) => b.z - a.z);
+      const cx = ox + s.w / 2, cy = oy + s.h / 2;
+      for (const d of ds) {
+        const px = cx + (d.x / d.z) * s.w * 0.25, py = cy + (d.y / d.z) * s.h * 0.25;
+        const h = (14 * s.u) / d.z;
+        if (px < ox - h || py < oy - h || px > ox + s.w + h || py > oy + s.h + h) continue;
+        g.globalAlpha = clamp((1 - d.z) * 2.2, 0, 1);
+        this._door((a, b, w, hh, col) => { g.fillStyle = col; g.fillRect(Math.round(a), Math.round(b), Math.max(1, Math.round(w)), Math.max(1, Math.round(hh))); }, px - h * 0.34, py - h / 2, h);
+      }
+    } else if (s.kind === 'stars') {
+      const cx = ox + s.w / 2, cy = oy + s.h / 2, sc = s.w * 0.5;
+      g.lineCap = 'square';
+      for (const d of s.items) {
+        const px = cx + (d.x / d.z) * sc, py = cy + (d.y / d.z) * sc;
+        if (px < ox || py < oy || px >= ox + s.w || py >= oy + s.h) continue;
+        const b = clamp(1 - d.z, 0, 1);
+        const sz = Math.max(1, Math.round((0.6 + b * b * 3) * s.u));
+        const v = Math.round(110 + b * 145);
+        g.fillStyle = g.strokeStyle = `rgb(${v},${v},${Math.min(255, v + 20)})`;
+        if (b > 0.55) {
+          // near stars leave a short streak, like they are rushing past
+          const z0 = d.z + 0.05;
+          g.lineWidth = sz;
+          g.beginPath(); g.moveTo(cx + (d.x / z0) * sc, cy + (d.y / z0) * sc); g.lineTo(px, py); g.stroke();
+        } else g.fillRect(Math.round(px), Math.round(py), sz, sz);
+      }
+    }
+    g.restore();
   }
 
   // ------------------------------------------------------------- pointer
@@ -2725,9 +3822,26 @@ export class ScreenOS {
       const d = this.drag;
       if (d.scroll) { this._dragScroll(ly); return; }
       const w = d.w;
+      if (d.resize) {
+        w.w = clamp(d.ow + lx - d.sx, 160, this.W - w.x - 2);
+        w.h = clamp(d.oh + ly - d.sy, 120, this.H - this.M.taskH - w.y - 2);
+        this.sceneDirty = true;
+        return;
+      }
       w.x = lx - d.dx;
       w.y = ly - d.dy;
       this._clampWin(w);
+      this.sceneDirty = true;
+      return;
+    }
+    if (this.iconPress && !this.iconDrag && Math.hypot(lx - this.iconPress.sx, ly - this.iconPress.sy) > 6) {
+      this.iconDrag = this.iconPress;
+      if (this.press) this.press.cancel = true;
+      this.tip = null;
+    }
+    if (this.iconDrag) {
+      this.iconDrag.x = lx;
+      this.iconDrag.y = ly;
       this.sceneDirty = true;
       return;
     }
@@ -2749,6 +3863,10 @@ export class ScreenOS {
     if (p && !p.cancel && p.hit && p.hit.onLong && Math.hypot(lx - p.sx, ly - p.sy) > 6) p.cancel = true;
     const h = this._hitAt(lx, ly);
     const id = h ? h.id : null;
+    const aw = h && h.app ? h.app : null;
+    if (this.appHover && this.appHover !== aw) this._appPointer(this.appHover, 'leave', 0, 0);
+    this.appHover = aw;
+    if (aw) this._appPointer(aw, 'move', lx * this.k + this.m, ly * this.k + this.m, 0);
     if (id !== this.hoverId || (h && h.onHover && id === this.hoverId && false)) {
       this.hoverId = id;
       this.hoverHit = h;
@@ -2788,16 +3906,40 @@ export class ScreenOS {
       this.swallowUp = true;
       return;
     }
+    if (this.ctxMenu && !(h && h.ctx)) {
+      this.ctxMenu = null;
+      this.sceneDirty = true;
+      this.press = null;
+      this.swallowUp = true;
+      return;
+    }
     if (h && h.win && h.win !== this.active) this._focus(h.win);
+    this.iconPress = null;
+    if (h && h.app) {
+      this.press = null;
+      this.appCap = h.app;
+      this.appHover = h.app;
+      this._appPointer(h.app, 'down', lx * this.k + this.m, ly * this.k + this.m, button);
+      return;
+    }
     this.press = { id: h ? h.id : null, hit: h, win: h ? h.win : null, x: lx, y: ly, sx: lx, sy: ly, t: this.now, button, cancel: false };
     if (h && h.onDown) h.onDown(lx, ly, button);
     this.sceneDirty = true;
   }
 
   _up(lx, ly) {
-    if (this.swallowUp) { this.swallowUp = false; this.press = null; return; }
+    if (this.swallowUp) { this.swallowUp = false; this.press = null; this.iconPress = null; return; }
     const p = this.press;
     this.press = null;
+    this.iconPress = null;
+    if (this.iconDrag) {
+      const d = this.iconDrag;
+      this.iconDrag = null;
+      this._dropIcon(d);
+      this.rehover = true;
+      this.sceneDirty = true;
+      return;
+    }
     if (this.drag) { this.drag = null; this.sceneDirty = true; return; }
     if (p && !p.cancel && p.hit && p.button !== 2) {
       const h = this._hitAt(lx, ly);
