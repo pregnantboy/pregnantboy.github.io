@@ -56,7 +56,7 @@ function setHint(text) {
 function updateHint() {
   if (!scene) return;
   if (scene.focused) setHint("");
-  else if (!powered) setHint(coarse ? "Tap the power button" : "Press the power button");
+  else if (!powered) setHint(coarse ? "Tap the screen to turn it on" : "Press the power button");
   else setHint(coarse ? "Tap the screen to sit down" : "Click the screen to sit down");
 }
 const soundBtn = $("sound");
@@ -145,7 +145,7 @@ async function start() {
   });
   audio.onLed((name, on) => scene && scene.setLed(name, on));
 
-  const layout = () => os.setLayout({ scale: innerWidth / innerHeight < 0.85 ? 2 : innerWidth < 900 ? 1.25 : 1 });
+  const layout = () => os.setLayout(innerWidth / innerHeight < 0.85 ? { scale: 2.2, margin: 8 } : { scale: innerWidth < 900 ? 1.25 : 1, margin: 10 });
   layout();
   addEventListener("resize", layout);
 

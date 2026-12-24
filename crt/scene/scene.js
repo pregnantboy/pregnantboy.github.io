@@ -34,8 +34,8 @@ export const CONFIG = {
     fillH: 0.84, // landscape: glass height as a fraction of viewport height (max)
     fillW: 0.88, // landscape: glass width as a fraction of viewport width (max)
     portraitAspect: 0.85, // below this aspect we use the portrait framing
-    portraitFillW: 0.96, // portrait: glass width as a fraction of viewport width
-    portraitLift: 0.7, // portrait: 0 = glass centred, 1 = glass at the top so the keyboard shows below
+    portraitFillW: 1.0, // portrait: glass width as a fraction of viewport width
+    portraitLift: 0.35, // portrait: 0 = glass centred, 1 = glass at the top so the keyboard shows below
     parallaxDeg: 0.4,
   },
 
