@@ -161,7 +161,12 @@ function placeWeb() {
   if (!want) { if (webBox && webBox.style.visibility !== "hidden") webBox.style.visibility = "hidden"; return; }
   const box = webEl();
   const f = box.firstChild;
-  if (f.dataset.src !== web.url) { f.dataset.src = web.url; f.src = web.url; }
+  if (f.dataset.src !== web.url) {
+    // the old project pages live on this site; without allow-same-origin they can't reach this page or the tab
+    const own = (() => { try { return new URL(web.url, location.href).origin === location.origin; } catch (e) { return true; } })();
+    f.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox" + (own ? "" : " allow-same-origin"));
+    f.dataset.src = web.url; f.src = web.url;
+  }
   const pts = [[web.x, web.y], [web.x + web.w, web.y], [web.x + web.w, web.y + web.h], [web.x, web.y + web.h]].map(([x, y]) => scene.canvasToClient(x, y));
   if (pts.some((p) => !p)) { box.style.visibility = "hidden"; return; }
   const st = $("stage").getBoundingClientRect();

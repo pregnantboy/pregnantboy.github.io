@@ -2818,7 +2818,7 @@ export class ScreenOS {
     const a = this.creep.active, cfg = this.creep.cfg;
     const el = (now - a.start) / 1000;
     if (a.type === 'chair') {
-      if (el > cfg.chair.longest) this._creepEnd();
+      if (el > cfg.chair.longest || (this._phase === 'desktop' && this._creepBusy())) this._creepEnd();
       return;
     }
     if (a.type === 'typing') {
