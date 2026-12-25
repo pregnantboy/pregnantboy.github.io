@@ -7,7 +7,7 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
 import { buildWorld } from "./world.js";
-import { glassToContent, contentToCanvas, beamAt } from "./screen.js";
+import { glassToContent, contentToCanvas, contentToGlass, beamAt } from "./screen.js";
 import { deskPose as fitDesk, seatPose as fitSeat, easeInOutCubic } from "./camera.js";
 import { createProps } from "./props.js";
 
@@ -620,11 +620,14 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
   }
 
   function onDown(e) {
-    if (e.pointerType === "mouse" && e.button !== 0) return;
+    // left button anywhere; right button only on the screen, where the computer has its own menus
+    const right = e.pointerType === "mouse" && e.button === 2;
+    if (e.pointerType === "mouse" && e.button !== 0 && !right) return;
     setNdc(e);
     if (tweening()) return;
     const hit = pick();
     const obj = hit?.object || null;
+    if (right && !(rig.mode === "focused" && obj === glass)) return;
     if (rig.mode === "focused" && obj === glass) {
       try {
         canvas.setPointerCapture(e.pointerId);
@@ -902,6 +905,21 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
     },
     get focused() {
       return rig.mode === "focused";
+    },
+    /**
+     * Where a point of the 1024x768 screen canvas sits on the page right now, in page px
+     * (for laying a real frame over part of the glass). Null when the camera can't see it.
+     */
+    canvasToClient(x, y) {
+      const [u, v] = contentToGlass(x / SC.canvasW, 1 - y / SC.canvasH, SC.K, SC.raster);
+      const gs = refs.glassSize, hw = gs.w / 2, hh = gs.h / 2;
+      const lx = (u - 0.5) * gs.w, ly = (v - 0.5) * gs.h;
+      const z = gs.bulge * (1 - (lx * lx) / (hw * hw)) * (1 - (ly * ly) / (hh * hh));
+      camera.updateMatrixWorld();
+      const p = new THREE.Vector3(lx, ly, z).applyMatrix4(refs.glass.matrixWorld).project(camera);
+      if (p.z > 1 || p.z < -1) return null;
+      const r = canvas.getBoundingClientRect();
+      return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
     },
     resize() {
       size();
