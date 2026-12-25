@@ -717,7 +717,10 @@ export class ScreenOS {
     g.fillStyle = color;
     g.textAlign = o.align || 'left';
     g.textBaseline = o.base || 'middle';
-    g.fillText((o.font || UI) === UI ? nolig(s) : s, this.X(x), this.X(y));
+    const t = (o.font || UI) === UI ? nolig(s) : s;
+    g.fillText(t, this.X(x), this.X(y));
+    // heavy: a second pass shifted right by that many device px, for thin fonts read at length
+    if (o.heavy) g.fillText(t, this.X(x) + o.heavy, this.X(y));
   }
   wrap(s, maxW, size, weight = 400, fam = UI) {
     const key = maxW.toFixed(1) + '|' + size + '|' + weight + '|' + fam + '|' + s;
@@ -2502,8 +2505,9 @@ export class ScreenOS {
     const y = r.y + mh;
     this.bevel(r.x, y, r.w, r.h - mh, 'field');
     const n = this.novel;
-    const size = this.phone ? fs.mono : 17;
-    const lh = size * 1.12;
+    const size = this.phone ? fs.mono : 18;
+    const lh = size * 1.15;
+    const heavy = Math.max(1, Math.round(this.k * 0.75)); // VT323 strokes are 1 px; double them
     const ax = r.x + B * 2, ay = y + B * 2, aw = r.w - B * 4, ah = r.h - mh - B * 4;
     this._scrollArea(w, 'text', ax, ay, aw, ah, (x, y0, wd) => {
       if (n.state !== 'ready') {
@@ -2511,12 +2515,12 @@ export class ScreenOS {
         return lh + 16;
       }
       const cw = this.tw('MMMMMMMMMM', size, 400, MONO) / 10;
-      const cols = Math.max(16, Math.floor((wd - 24) / cw) - 1);
+      const cols = Math.max(16, Math.floor((wd - 24 - heavy / this.k) / cw) - 1);
       const lines = this._novelWrap(cols);
       const top = y0 + 8;
       const from = Math.max(0, Math.floor((ay - top) / lh) - 1);
       const to = Math.min(lines.length, Math.ceil((ay + ah - top) / lh) + 1);
-      for (let i = from; i < to; i++) if (lines[i]) this.txt(lines[i], x + 10, top + i * lh + lh / 2, size, C.black, { font: MONO });
+      for (let i = from; i < to; i++) if (lines[i]) this.txt(lines[i], x + 10, top + i * lh + lh / 2, size, C.black, { font: MONO, heavy });
       return lines.length * lh + 20;
     });
   }
