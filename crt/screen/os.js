@@ -10,6 +10,7 @@ import { createPaint, paintIcon } from './paint.js';
 import { COMPANY } from '../data.js';
 import { LORE } from '../lore.js';
 import { paintProjectIcon } from '../icons.js';
+import { SCHOOL, SCHOOL_IMAGE, IMAGE_PATH, schoolAt, schoolFromSlugs, schoolSlugs, paintRooster, ROOSTER_W, ROOSTER_H } from '../school.js';
 
 const UI = '"Pixelify Sans", "Trebuchet MS", Verdana, sans-serif';
 const MONO = '"VT323", "Lucida Console", "Courier New", monospace';
@@ -34,6 +35,8 @@ const KINDS = {
   mines: { title: 'Mines', icon: 'mine', w: 236, h: 318 },
   recycle: { title: 'Recycle Bin', icon: 'bin', w: 400, h: 250 },
   games: { title: 'Games', icon: 'games', w: 400, h: 270 },
+  school: { title: 'School', icon: 'folder', w: 470, h: 320 },
+  bmp: { title: SCHOOL_IMAGE.name + ' - Image Viewer', icon: 'bmp', w: 470, h: 430 },
   display: { title: 'Display Properties', icon: 'display', w: 392, h: 374 },
 };
 const STORE = 'pboy.';
@@ -54,6 +57,7 @@ const DESKTOP_ICONS = [
   { id: 'projects', label: 'My Projects', icon: 'folder', tip: 'Things I built' },
   { id: 'resume', label: 'Resume.pdf', icon: 'pdf', tip: 'Shortcut to Resume.pdf', shortcut: true },
   { id: 'contact', label: 'Contact', icon: 'card', tip: 'Say hi' },
+  { id: 'school', label: 'School', icon: 'folder', tip: 'Old schoolwork' },
   { id: 'novel', label: 'novel_final_v9.txt', icon: 'notepad', tip: 'Work in progress' },
   { id: 'handbook', label: LORE.handbookName, icon: 'notepad', tip: 'Required reading' },
   { id: 'terminal', label: 'Terminal', icon: 'dos', tip: 'For keyboard people' },
@@ -968,6 +972,16 @@ export class ScreenOS {
         }
         for (let x = 11; x < 23; x += 3) p.r(x, 10, 1, 17, '#a8a8a8');
         p.r(9, 28, 14, 1, '#3a3a3a');
+        break;
+      }
+      case 'bmp': {
+        // a framed picture with a small red-combed bird on it
+        p.r(3, 5, 26, 22, '#1e1e1e'); p.r(4, 6, 24, 20, '#ffffff'); p.r(5, 7, 22, 18, '#bcdcef');
+        p.r(5, 19, 22, 6, '#d9b968');
+        p.r(13, 11, 6, 9, '#c4602f'); p.r(14, 9, 4, 3, '#d98a2b'); p.r(15, 7, 2, 2, '#d12a26');
+        p.r(16, 12, 1, 1, '#120c08'); p.r(17, 13, 2, 1, '#e9b832');
+        p.r(9, 9, 4, 8, '#1f3328'); p.r(19, 9, 4, 8, '#1f3328');
+        p.r(14, 20, 1, 3, '#e9b832'); p.r(17, 20, 1, 3, '#e9b832');
         break;
       }
       case 'games': {
@@ -1934,6 +1948,7 @@ export class ScreenOS {
     let w = this._win(kind);
     if (w) {
       if (o.page !== undefined && kind === 'projects') { w.data.page = o.page; w.scroll = 0; }
+      if (o.path !== undefined && kind === 'school') { w.data.path = o.path.slice(); w.scroll = 0; this._syncRoute(); }
       if (w.min) this._restore(w);
       else this._focus(w, o.silent);
       return w;
@@ -1960,6 +1975,7 @@ export class ScreenOS {
     if (this.phone) { w.max = true; w.forced = true; }
     this._clampWin(w);
     if (kind === 'projects') w.data.page = o.page || null;
+    if (kind === 'school') w.data.path = (o.path || []).slice();
     if (kind === 'terminal') this._termInit(w);
     if (kind === 'mines') this._minesInit(w);
     if (kind === 'display') this._initDisplay(w);
@@ -2057,6 +2073,8 @@ export class ScreenOS {
       case 'mines': return '/mines';
       case 'games': return '/games';
       case 'display': return '/display';
+      case 'school': return ['/school', ...schoolSlugs(w.data.path)].join('/');
+      case 'bmp': return ['/school', ...schoolSlugs(IMAGE_PATH), SCHOOL_IMAGE.name].join('/');
       default: return w.spec ? w.spec.route : '/';
     }
   }
@@ -2087,6 +2105,12 @@ export class ScreenOS {
     switch (head) {
       case 'games': this._openWindow(parts[1] === 'mines' ? 'mines' : 'games', o); return true;
       case 'display': this._openWindow('display', o); return true;
+      case 'school': {
+        const sp = schoolFromSlugs(parts.slice(1));
+        if (sp.image) this._openRooster(o);
+        else this._openWindow('school', Object.assign({ path: sp.path }, o));
+        return true;
+      }
       case '': this._openWindow('welcome', o); return true;
       case 'projects': case 'portfolio': {
         const id = parts[1] && this.PROJECTS.some((p) => p.id === parts[1]) ? parts[1] : null;
@@ -2155,7 +2179,7 @@ export class ScreenOS {
     const fn = {
       welcome: this._drawWelcome, projects: this._drawProjects, resume: this._drawResume2,
       contact: this._drawContact, novel: this._drawNovel, handbook: this._drawNovel, chapel: this._drawChapel, terminal: this._drawTerminal, mines: this._drawMines, recycle: this._drawRecycle,
-      games: this._drawGames, display: this._drawDisplay,
+      games: this._drawGames, display: this._drawDisplay, school: this._drawSchool, bmp: this._drawBmp,
     }[w.kind];
     try { fn.call(this, w, cr); } catch (e) { if (typeof console !== 'undefined') console.error(e); }
     this.popClip();
@@ -2370,6 +2394,101 @@ export class ScreenOS {
     const sy = r.y + r.h - stH;
     this.bevel(r.x + 2, sy, r.w - 4, stH, 'thin');
     this.txt(this.ellipsis(status, r.w - 20, fs.sm), r.x + 8, sy + stH / 2, fs.sm, C.black);
+  }
+
+  // ---------------------------------------------------------------- School
+
+  _schoolGo(w, path) {
+    w.data.path = path.slice();
+    if (w.data.scrolls) for (const k in w.data.scrolls) w.data.scrolls[k].y = 0;
+    this._syncRoute();
+    this.sceneDirty = true;
+  }
+
+  // the picture at the bottom of School. He crows when he opens (if sound is on).
+  _openRooster(o = {}) {
+    const w = this._openWindow('bmp', o);
+    if (w) this._a('sfx', 'crow');
+    return w;
+  }
+
+  _drawSchool(w, r) {
+    const M = this.M, B = this.B, fs = M.fs;
+    const path = w.data.path || [];
+    const folder = schoolAt(path) || SCHOOL;
+    const tbH = 30, backW = this.phone ? 66 : 64;
+    const bdis = !path.length;
+    const backId = w.id + ':back';
+    const dn = this.down(backId) && !bdis;
+    this.fr(r.x + 4, r.y + 3, backW, tbH - 6, (this.hot(backId) && !bdis && !dn) ? '#cdcdcd' : C.face);
+    if (!bdis) this.bevel(r.x + 4, r.y + 3, backW, tbH - 6, dn ? 'pressed' : 'raised');
+    const bcol = bdis ? '#8a8a8a' : C.black;
+    const o = dn ? B : 0;
+    this.glyph(GLYPH.left, r.x + 15 + o, r.y + tbH / 2 + o, bcol, Math.max(1, Math.round(this.k)));
+    this.txt('Back', r.x + 24 + o, r.y + tbH / 2 + o, fs.ui, bcol);
+    if (!bdis) this.hit(r.x + 4, r.y + 3, backW, tbH - 6, { id: backId, win: w, cursor: 'hand', onClick: () => this._schoolGo(w, path.slice(0, -1)) });
+    const ax = r.x + backW + 10, aw = r.w - backW - 14;
+    this.fr(ax, r.y + 4, aw, tbH - 8, '#ffffff');
+    this.bevel(ax, r.y + 4, aw, tbH - 8, 'field');
+    this.icon('folder', ax + 5, r.y + (tbH - 16) / 2, 16);
+    const addr = 'C:\\School' + path.map((n) => '\\' + n).join('');
+    this.txt(this.ellipsis(addr, aw - 32, fs.ui), ax + 26, r.y + tbH / 2, fs.ui, C.black);
+    const stH = this.phone ? 24 : 22;
+    const bodyY = r.y + tbH, bodyH = r.h - tbH - stH - 2;
+    this.bevel(r.x + 2, bodyY, r.w - 4, bodyH, 'field');
+    const inner = { x: r.x + 2 + B * 2, y: bodyY + B * 2, w: r.w - 4 - B * 4, h: bodyH - B * 4 };
+    let hovered = null;
+    const items = folder.kids || [];
+    this._scrollArea(w, 'grid:' + path.length, inner.x, inner.y, inner.w, inner.h, (x, y0, wd) => {
+      const cellW = this.phone ? 86 : 96, cellH = this.phone ? 76 : 84;
+      const cols = Math.max(1, Math.floor((wd - 16) / cellW));
+      const gx = x + 8, y = y0 + 10;
+      items.forEach((k, i) => {
+        const cx = gx + (i % cols) * cellW, cy = y + Math.floor(i / cols) * cellH;
+        const id = w.id + ':item:' + k.name;
+        const hot = this.hot(id), dn2 = this.down(id);
+        if (hot) hovered = k;
+        const isz = this.phone ? 34 : 40;
+        const ix = cx + (cellW - isz) / 2, iy = cy + 4;
+        this.icon(k.file ? 'bmp' : 'folder', ix, iy, isz);
+        if (dn2) { this.g.globalAlpha = 0.4; this.fr(ix, iy, isz, isz, C.navy); this.g.globalAlpha = 1; }
+        const lines = this.wrap(k.name, cellW - 8, fs.ui).slice(0, 2);
+        const lh = fs.ui * 1.3;
+        lines.forEach((ln, j) => {
+          const lw = this.tw(ln, fs.ui) + 6;
+          const ly = iy + isz + 5 + j * lh;
+          if (hot || dn2) this.fr(cx + (cellW - lw) / 2, ly, lw, lh, C.navy);
+          this.txt(ln, cx + cellW / 2, ly + lh / 2, fs.ui, hot || dn2 ? '#ffffff' : C.black, { align: 'center' });
+        });
+        const from = { x: ix, y: iy, w: isz, h: isz };
+        this.hit(cx + 4, cy, cellW - 8, cellH - 6, { id, win: w, cursor: 'hand', onClick: () => (k.file ? this._openRooster({ from }) : this._schoolGo(w, [...path, k.name])) });
+      });
+      return Math.ceil(items.length / cols) * cellH + 20;
+    });
+    const status = hovered ? (hovered.file ? `${hovered.name}   ${SCHOOL_IMAGE.kind}   ${SCHOOL_IMAGE.size}` : `${hovered.name}   File Folder`) : folder.status;
+    const sy = r.y + r.h - stH;
+    this.bevel(r.x + 2, sy, r.w - 4, stH, 'thin');
+    this.txt(this.ellipsis(status, r.w - 20, fs.sm), r.x + 8, sy + stH / 2, fs.sm, C.black);
+  }
+
+  _drawBmp(w, r) {
+    const M = this.M, B = this.B, fs = M.fs;
+    const stH = this.phone ? 24 : 22;
+    const body = { x: r.x + 2, y: r.y + 2, w: r.w - 4, h: r.h - stH - 6 };
+    this.fr(body.x, body.y, body.w, body.h, '#808080');
+    this.bevel(body.x, body.y, body.w, body.h, 'field');
+    // the picture: sky, straw, and him, whole pixels only
+    const pad = 10;
+    const cell = Math.max(1, Math.floor(Math.min((body.w - pad * 2) / (ROOSTER_W + 8), (body.h - pad * 2) / (ROOSTER_H + 6)) * this.k) / this.k);
+    const pw = (ROOSTER_W + 8) * cell, ph = (ROOSTER_H + 6) * cell;
+    const px = Math.round(body.x + (body.w - pw) / 2), py = Math.round(body.y + (body.h - ph) / 2);
+    this.fr(px, py, pw, ph * 0.72, '#c9e1ee');
+    this.fr(px, py + ph * 0.72, pw, ph * 0.28, '#d6b866');
+    for (let i = 0; i < 18; i++) this.fr(px + ((i * 37) % 97) / 97 * pw, py + ph * 0.75 + ((i * 53) % 61) / 61 * ph * 0.22, cell * 3, Math.max(1, cell * 0.6), '#b89a4a');
+    paintRooster((a, b, ww, hh, col) => this.fr(a, b, ww, hh, col), px + 4 * cell, py + 3 * cell, cell);
+    const sy = r.y + r.h - stH;
+    this.bevel(r.x + 2, sy, r.w - 4, stH, 'thin');
+    this.txt(this.ellipsis(`${SCHOOL_IMAGE.dims}   ${SCHOOL_IMAGE.size}   ${SCHOOL_IMAGE.note}`, r.w - 20, fs.sm), r.x + 8, sy + stH / 2, fs.sm, C.black);
   }
 
   _projPage(w, id) {
@@ -2747,7 +2866,7 @@ export class ScreenOS {
     const k = e.key;
     if (e.ctrlKey || e.metaKey || e.altKey) {
       if (e.ctrlKey && (k === 'l' || k === 'L')) { w.data.lines = []; this.sceneDirty = true; return true; }
-      if (e.ctrlKey && (k === 'c' || k === 'C')) { this._termPrint(w, 'C:\\>' + w.data.input + '^C'); w.data.input = ''; this.sceneDirty = true; return true; }
+      if (e.ctrlKey && (k === 'c' || k === 'C')) { this._termPrint(w, this._termPrompt(w) + w.data.input + '^C'); w.data.input = ''; this.sceneDirty = true; return true; }
       return false;
     }
     w.data.lastKey = this.now;
@@ -2785,7 +2904,7 @@ export class ScreenOS {
       else if (hits.length > 1) this._termPrint(w, hits.map((p) => p.id).join('  '));
       return;
     }
-    const cmds = ['help', 'dir', 'open ', 'type ', 'resume', 'contact', 'games', 'mines', 'paint', 'taskmgr', 'cls', 'ver', 'exit', ...this.apps.map((a) => a.id)];
+    const cmds = ['help', 'dir', 'cd ', 'open ', 'type ', 'resume', 'contact', 'games', 'mines', 'paint', 'taskmgr', 'cls', 'ver', 'exit', ...this.apps.map((a) => a.id)];
     const hits = cmds.filter((c) => c.startsWith(v.toLowerCase()));
     if (v && hits.length === 1) w.data.input = hits[0];
   }
@@ -2795,7 +2914,7 @@ export class ScreenOS {
     w.data.input = '';
     w.data.hi = -1;
     w.data.lastKey = this.now;
-    this._termPrint(w, 'C:\\>' + raw);
+    this._termPrint(w, this._termPrompt(w) + raw);
     const line = raw.trim();
     if (line) { w.data.hist.push(line); if (w.data.hist.length > 50) w.data.hist.shift(); }
     this._a('key');
@@ -2829,10 +2948,12 @@ export class ScreenOS {
     const cmd = cmd0.toLowerCase();
     const arg = rest.join(' ');
     const O = this.OWNER;
+    if (this._termSchool(w, cmd, arg, P)) return;
     switch (cmd) {
       case 'help': case '?': case 'commands':
         P('help              this list');
         P('dir               list my projects');
+        P('cd <folder>       go into a folder, like "cd school"');
         P('open <project>    open one, like "open kat"');
         P('resume            my resume (missing)');
         P('contact           where to find me');
@@ -2855,6 +2976,7 @@ export class ScreenOS {
           const yr = (p.year || (p.tag === 'new' ? '' : 'ARCH')).padEnd(6, ' ');
           P(nm + yr + (p.desc || ''), { project: p.id });
         }
+        P('SCHOOL     <DIR>  Old schoolwork', { cd: 'School' });
         if (this.NOVEL) P(this.NOVEL.name, { file: 'novel' });
         P(`       ${this.PROJECTS.length} project(s)` + (this.NOVEL ? ', 1 file' : ''));
         if (!this.NOVEL) P('');
@@ -2928,6 +3050,83 @@ export class ScreenOS {
     }
   }
 
+  _termPrompt(w) {
+    const c = (w && w.data.cwd) || [];
+    return 'C:\\' + c.join('\\') + '>';
+  }
+
+  // cd, dir, open and type inside C:\School. Returns true when it handled the line.
+  _termSchool(w, cmd, arg, P) {
+    const cwd = w.data.cwd || (w.data.cwd = []);
+    const unq = (t) => String(t || '').trim().replace(/^"(.*)"$/, '$1');
+    let cdArg = null;
+    if (cmd === 'cd' || cmd === 'chdir') cdArg = unq(arg);
+    else if (cmd === 'cd..') cdArg = '..';
+    else if (cmd === 'cd\\' || cmd === 'cd/') cdArg = '\\';
+    if (cdArg !== null) {
+      if (!cdArg) { P(this._termPrompt(w).slice(0, -1)); P(''); return true; }
+      const next = /^[\\/]/.test(cdArg) ? [] : cwd.slice();
+      for (const part of cdArg.split(/[\\/]+/).filter(Boolean)) {
+        if (part === '.') continue;
+        if (part === '..') { next.pop(); continue; }
+        if (!next.length) {
+          if (part.toLowerCase() === 'school') { next.push('School'); continue; }
+          if (!cwd.length && !/[\\/]/.test(cdArg)) return false; // old behaviour: "cd kat" opens a project
+          P('Invalid directory'); P(''); return true;
+        }
+        const f = schoolAt(next.slice(1));
+        const k = f && (f.kids || []).find((q) => !q.file && q.name.toLowerCase() === part.toLowerCase());
+        if (!k) { P(f && (f.kids || []).some((q) => q.file && q.name.toLowerCase() === part.toLowerCase()) ? 'That is a file. Try "open ' + part + '".' : 'Invalid directory'); P(''); return true; }
+        next.push(k.name);
+      }
+      cwd.splice(0, cwd.length, ...next);
+      P('');
+      return true;
+    }
+    if (!cwd.length) {
+      if ((cmd === 'open' || cmd === 'start' || cmd === 'explorer') && unq(arg).toLowerCase() === 'school') { P('Opening C:\\School...'); P(''); this._openWindow('school', { path: [] }); return true; }
+      if (cmd === 'school') { P('Opening C:\\School...'); P(''); this._openWindow('school', { path: [] }); return true; }
+      return false;
+    }
+    const here = cwd.slice(1);
+    const f = schoolAt(here) || SCHOOL;
+    const find = (t) => (f.kids || []).find((q) => q.name.toLowerCase() === unq(t).toLowerCase() || (q.file && q.name.toLowerCase().replace(/\.bmp$/, '') === unq(t).toLowerCase()));
+    switch (cmd) {
+      case 'dir': case 'ls': {
+        P(' Volume in drive C is PBOY');
+        P(' Directory of ' + this._termPrompt(w).slice(0, -1));
+        P('');
+        P('.            <DIR>');
+        P('..           <DIR>', { cd: '..' });
+        for (const k of f.kids || []) {
+          if (k.file) P(k.name.toUpperCase().padEnd(13, ' ') + '1,247,862', { open: k.name });
+          else P(k.name.padEnd(13, ' ') + '<DIR>', { cd: k.name });
+        }
+        P('       ' + f.status.split('  ')[0].split('.')[0]);
+        P('');
+        return true;
+      }
+      case 'open': case 'start': case 'run': case 'explorer': {
+        const t = unq(arg);
+        if (!t || t === '.') { P('Opening ' + this._termPrompt(w).slice(0, -1) + '...'); P(''); this._openWindow('school', { path: here }); return true; }
+        const k = find(t);
+        if (!k) return false;
+        if (k.file) { P('Opening ' + k.name + '...'); P(''); this._openRooster({}); return true; }
+        P('Opening ' + k.name + '...'); P(''); this._openWindow('school', { path: [...here, k.name] });
+        return true;
+      }
+      case 'type': case 'cat': case 'more': case 'notepad': case 'edit': {
+        const k = find(arg);
+        if (!k) return false;
+        if (k.file) { P('BM6.......(binary)'); P('This is a picture. Try "open ' + k.name + '".'); P(''); return true; }
+        P('Access denied - ' + k.name + ' is a folder'); P('');
+        return true;
+      }
+      default:
+        return false;
+    }
+  }
+
   _termWrap(t, cols, indent) {
     if (t.length <= cols) return [t];
     const ind = indent && indent < cols - 12 ? indent : 2;
@@ -2959,7 +3158,7 @@ export class ScreenOS {
     const focused = w === this.active;
     // build visible rows from the bottom
     const rows = [];
-    const input = 'C:\\>' + w.data.input;
+    const input = this._termPrompt(w) + w.data.input + (w.data.ghost || '');
     const inRows = [];
     for (let i = 0; i < Math.max(1, input.length + 1); i += cols) inRows.push(input.slice(i, i + cols));
     for (let i = inRows.length - 1; i >= 0; i--) rows.unshift({ t: inRows[i], input: true, last: i === inRows.length - 1 });
@@ -2974,16 +3173,18 @@ export class ScreenOS {
     rows.forEach((row, i) => {
       const y = r.y + pad + i * lh;
       if (row.a) {
-        const id = w.id + ':ln:' + (row.a.project || row.a.file || row.a.url);
+        const id = w.id + ':ln:' + (row.a.project || row.a.cd || row.a.open || row.a.file || row.a.url);
         const hot = this.hot(id);
         const tw = row.t.length * cw;
         if (hot) this.fr(r.x + pad - 2, y, tw + 4, lh, '#c8c8c8');
         this.txt(row.t, r.x + pad, y + lh / 2, size, hot ? '#000' : '#ffffff', { font: MONO });
         this.hit(r.x + pad, y, Math.min(tw, r.w - pad * 2), lh, {
-          id, win: w, cursor: 'hand', tip: row.a.project ? 'Open ' + row.a.project : row.a.file ? 'Open ' + row.t : 'Opens in a new tab',
+          id, win: w, cursor: 'hand', tip: row.a.project ? 'Open ' + row.a.project : row.a.cd ? 'Go into ' + row.a.cd : row.a.open ? 'Open ' + row.a.open : row.a.file ? 'Open ' + row.t : 'Opens in a new tab',
           onClick: () => {
-            if (row.a.project) { this._termPrint(w, 'C:\\>open ' + row.a.project); this._termRun(w, 'open ' + row.a.project); }
-            else if (row.a.file) { this._termPrint(w, 'C:\\>type ' + row.t); this._termRun(w, 'type ' + row.t); }
+            if (row.a.project) { this._termPrint(w, this._termPrompt(w) + 'open ' + row.a.project); this._termRun(w, 'open ' + row.a.project); }
+            else if (row.a.cd) { const c = 'cd "' + row.a.cd + '"'; this._termPrint(w, this._termPrompt(w) + c); this._termRun(w, c); }
+            else if (row.a.open) { const c = 'open ' + row.a.open; this._termPrint(w, this._termPrompt(w) + c); this._termRun(w, c); }
+            else if (row.a.file) { this._termPrint(w, this._termPrompt(w) + 'type ' + row.t); this._termRun(w, 'type ' + row.t); }
             else this._h('openUrl', row.a.url);
             this.sceneDirty = true;
           },
