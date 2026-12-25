@@ -1,4 +1,4 @@
-// ianchen.xyz: wires the 3D room, the on-screen OS, sound, routes and the plain version.
+// Wires the 3D room, the on-screen OS, sound, routes and the plain version.
 import { OWNER, LINKS, PROJECTS } from "./data.js";
 import { audio } from "./audio.js";
 
@@ -8,7 +8,7 @@ const hint = $("hint");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const coarse = matchMedia("(pointer: coarse)").matches;
 const mobile = coarse || Math.min(innerWidth, innerHeight) < 600;
-const BOOTED_KEY = "pboy91:booted";
+const BOOTED_KEY = "pboy:booted";
 
 let os = null, scene = null, powered = false, lastButton = 0;
 
@@ -39,7 +39,7 @@ function onNavigate(route) {
   const url = location.pathname + (route && route !== "/" ? "#" + route : "");
   history.replaceState(null, "", url);
   const p = route.startsWith("/projects/") && PROJECTS.find((x) => x.id === route.split("/")[2]);
-  document.title = p ? p.name + " · Ian Chen" : "Ian Chen";
+  document.title = p ? p.name + " · Ian" : "Ian";
 }
 addEventListener("hashchange", () => {
   if (location.hash === "#plain") return showPlain();
@@ -167,7 +167,7 @@ async function start() {
   // The game lives in its own module and plugs into the OS as an app.
   const FLOPPY_ROUTES = { projects: "/projects", resume: "/resume", games: "/games" };
   try {
-    const game = await import("./games/chencorp/game.js");
+    const game = await import("./games/pboyinc/game.js");
     if (os.registerApp) {
       os.registerApp({ id: game.META.id, title: game.META.title, route: game.META.route, icon: game.drawIcon, desktopIcon: true, factory: game.createGame });
       FLOPPY_ROUTES.games = game.META.route;

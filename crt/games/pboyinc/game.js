@@ -1,18 +1,19 @@
-// Escape from Chen Corp: a tiny first-person maze game for the pboy91 desktop.
-// It's 2am at Chen Corp HQ. Get past the Bugs, Scope Creeps and Meeting Invites,
-// find the project terminals, and leave through the pboy91 door on each floor.
+// Escape from the company: a tiny first-person maze game for the pboy desktop.
+// It's 2am at company HQ. Get past the Bugs, Scope Creeps and Meeting Invites,
+// find the project terminals, and leave through the pboy door on each floor.
 // Everything (maps, textures, sprites, font) is made in code. No assets, no libraries.
 
 import { buildArt, makeFace, rgb, hex, shade, P, drawIcon as paintIcon } from './art.js';
 import { drawText, drawTextCentered, textWidth, wrap } from './font.js';
 import { FLOORS } from './maps.js';
+import { COMPANY } from '../../data.js';
 import { render, trace, EMPTY, WALL, DOOR, PUSH, EXIT } from './engine.js';
 
-export const META = { id: 'chencorp', title: 'Escape from Chen Corp', route: '/games/chencorp' };
+export const META = { id: 'pboyinc', title: 'Escape from ' + COMPANY.name, route: '/games/pboyinc' };
 export function drawIcon(ctx, x, y, size) { paintIcon(ctx, x, y, size); }
 
 const VH = 192, HUD_H = 48, FBH = VH + HUD_H, F = VH * 1.25;
-const SAVE_KEY = 'chencorp:v1';
+const SAVE_KEY = 'pboyinc:v1';
 
 const ENEMY = {
   bug: { hp: 1, speed: 2.3, scale: 0.42, z: 0, r: 0.22, reach: 0.8, dmg: 5, rate: 0.75, sight: 9, score: 100, keep: 0.6, name: 'BUG' },
@@ -825,8 +826,8 @@ export function createGame(env = {}) {
     dim(0, 0, W, FBH, 120);
     tint(0, 0, W, FBH, hex('#0a0820'), 90);
     otext('ESCAPE FROM', W / 2, 26, C.white, 2, C.ink);
-    otext('CHEN CORP', W / 2, 46, C.title, 4, hex('#7a1020'));
-    // the pboy91 door logo
+    otext(COMPANY.name.toUpperCase(), W / 2, 46, C.title, 4, hex('#7a1020'));
+    // the pboy door logo
     drawDoorLogo(Math.round(W / 2 - 9), 82);
     ctext("IT'S 2AM. THE OFFICE IS NOT EMPTY.", W / 2, 122, C.dim);
     ctext(phone ? 'TAP TO START' : 'PRESS ENTER OR TAP TO START', W / 2, 140, ((now / 450) | 0) & 1 ? C.white : C.title, phone ? 2 : 1);
@@ -839,7 +840,7 @@ export function createGame(env = {}) {
     st.buttons.push({ x: 0, y: 0, w: W, h: FBH, action: () => startFloor(0, true) });
   }
 
-  // the pboy91 door: a doorway with a four-colour panel, open a crack, knob on the right
+  // the pboy door: a doorway with a four-colour panel, open a crack, knob on the right
   function drawDoorLogo(x, y) {
     fill(x - 3, y - 3, 24, 34, hex('#2a2a2e')); fill(x - 3, y - 3, 24, 1, hex('#6a6a70'));
     fill(x, y, 18, 31, hex('#fff1b0'));

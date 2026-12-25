@@ -1,4 +1,4 @@
-// Every texture and sprite in Escape from Chen Corp is painted here, in code, at load.
+// Every texture and sprite in the office game is painted here, in code, at load.
 // Colours are packed as little-endian RGBA in a Uint32 (0xAABBGGRR). 0 = transparent.
 
 import { drawText, textWidth } from './font.js';
@@ -230,7 +230,7 @@ function rackWall(r, frame) {
   return p;
 }
 
-// The pboy91 door: four colour quadrants and a brass knob.
+// The pboy door: four colour quadrants and a brass knob.
 function exitWall(r) {
   const p = officeWall(r, 0);
   p.rect(14, 12, 36, 45, hex('#2a2a2e')); p.rect(13, 11, 38, 1, hex('#55555c'));
@@ -621,7 +621,7 @@ export function makeFace(tier, expr) {
 
 // ------------------------------------------------------------------ build everything
 export function buildArt() {
-  const r = rng(1991);
+  const r = rng(4242);
   const walls = {
     '#': [officeWall(r, 0), officeWall(r, 1), officeWall(r, 0), officeWall(r, 2)],
     'C': [cubicleWall(r, 0), cubicleWall(r, 1), cubicleWall(r, 0), cubicleWall(r, 2)],

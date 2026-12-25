@@ -1,10 +1,13 @@
 // Shared site content. Every view (3D OS, plain page) reads from here.
 export const OWNER = {
-  name: "Ian Chen",
+  name: "Ian",
   handle: "pboy",
   role: "Makes software. Some of it has users. I am most of them.",
   blurb: "Interests include starting things.",
 };
+
+// The fake company the OS, the game and Microdata Cleaning belong to. Change it here.
+export const COMPANY = { name: "Pboy Inc", short: "Pboy" };
 
 export const LINKS = {
   resume: null, // deleted on purpose; the OS shows a missing-file message instead

@@ -1,4 +1,4 @@
-// pboy91: the OS shown on the CRT. Everything is drawn on a flat 2D canvas
+// pboy: the OS shown on the CRT. Everything is drawn on a flat 2D canvas
 // (1024x768) that the scene maps onto the curved glass. No dependencies.
 //
 // Coordinates: all layout is in "logical" units. One logical unit is
@@ -7,6 +7,7 @@
 // whole canvas px so edges stay crisp under the CRT shader.
 
 import { createPaint, paintIcon } from './paint.js';
+import { COMPANY } from '../data.js';
 
 const UI = '"Pixelify Sans", "Trebuchet MS", Verdana, sans-serif';
 const MONO = '"VT323", "Lucida Console", "Courier New", monospace';
@@ -22,18 +23,17 @@ const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) =>
 const KINDS = {
   welcome: { title: 'Welcome', icon: 'door', w: 590, h: 356 },
   projects: { title: 'My Projects', icon: 'folder', w: 560, h: 440 },
-  about: { title: 'About Ian.txt - Notepad', icon: 'notepad', w: 500, h: 400 },
   resume: { title: 'Resume.pdf', icon: 'pdf', w: 430, h: 262 },
   contact: { title: 'Contact', icon: 'card', w: 420, h: 236 },
-  terminal: { title: 'PBOY-DOS Prompt', icon: 'dos', w: 620, h: 380 },
+  terminal: { title: 'Terminal', icon: 'dos', w: 620, h: 380 },
   mines: { title: 'Mines', icon: 'mine', w: 236, h: 318 },
   recycle: { title: 'Recycle Bin', icon: 'bin', w: 400, h: 250 },
   games: { title: 'Games', icon: 'games', w: 400, h: 270 },
   display: { title: 'Display Properties', icon: 'display', w: 392, h: 374 },
 };
-const STORE = 'pboy91.';
+const STORE = 'pboy.';
 const WALLPAPERS = [
-  { id: 'teal', label: 'pboy91 Teal' },
+  { id: 'teal', label: 'pboy Teal' },
   { id: 'sky', label: 'Clouds' },
   { id: 'doors', label: 'Doors' },
   { id: 'black', label: '(None)' },
@@ -48,16 +48,15 @@ const SAVERS = [
 const DESKTOP_ICONS = [
   { id: 'projects', label: 'My Projects', icon: 'folder', tip: 'Things I built' },
   { id: 'resume', label: 'Resume.pdf', icon: 'pdf', tip: 'Shortcut to Resume.pdf', shortcut: true },
-  { id: 'about', label: 'About Ian.txt', icon: 'notepad', tip: 'A little about me' },
   { id: 'contact', label: 'Contact', icon: 'card', tip: 'Say hi' },
-  { id: 'terminal', label: 'PBOY-DOS', icon: 'dos', tip: 'For keyboard people' },
+  { id: 'terminal', label: 'Terminal', icon: 'dos', tip: 'For keyboard people' },
   { id: 'mines', label: 'Mines', icon: 'mine', tip: "Don't click the mines" },
   { id: 'recycle', label: 'Recycle Bin', icon: 'bin', tip: 'Nothing to see here' },
 ];
 
 const TIPS = [
   { t: 'Bored? There are games in the Games folder.', games: true },
-  'Prefer typing? Open PBOY-DOS and type help.',
+  'Prefer typing? Open Terminal and type help.',
   { t: 'Right-click the desktop to change the wallpaper.', desk: true },
   { t: 'Hold the desktop to change the wallpaper.', phone: true },
   { t: 'Stuck? Ctrl+Alt+Backspace opens Close Program.', desk: true },
@@ -1143,7 +1142,7 @@ export class ScreenOS {
     const grey = '#c4c4c4', white = '#ffffff';
     const nNew = this.PROJECTS.filter((p) => p.tag === 'new').length;
     const nOld = this.PROJECTS.length - nNew;
-    const longest = ['ChenBIOS v4.51PG, A Sleep Schedule Enemy', 'Detecting Primary Master ..... PBOY HDD 540MB', 'Press DEL to enter SETUP, or any key to skip'];
+    const longest = [COMPANY.short + 'BIOS v4.51PG, A Sleep Schedule Enemy', 'Detecting Primary Master ..... PBOY HDD 540MB', 'Press DEL to enter SETUP, or any key to skip'];
     const fs = this._postSize(longest);
     const lh = fs * 1.12;
     const x0 = 30, y0 = 30;
@@ -1153,13 +1152,13 @@ export class ScreenOS {
     // door logo top right, like the old Energy Star badge
     const dh = fs * 3.3;
     this.door(this.W - 30 - dh * 0.68, y0 + 2, dh, { frame: '#5a5a5a' });
-    this.txt('Chen Corp', this.W - 30 - dh * 0.34, y0 + dh + fs * 0.7, fs * 0.8, '#8a8a8a', { font: MONO, align: 'center' });
+    this.txt(COMPANY.name, this.W - 30 - dh * 0.34, y0 + dh + fs * 0.7, fs * 0.8, '#8a8a8a', { font: MONO, align: 'center' });
 
     if (t > 60) {
-      L('ChenBIOS v4.51PG, A Sleep Schedule Enemy', 0, white);
-      L('Copyright (C) 1991-2026, Chen Corp.', 1);
+      L(COMPANY.short + 'BIOS v4.51PG, A Sleep Schedule Enemy', 0, white);
+      L('Copyright (C) ' + COMPANY.name + '.', 1);
     }
-    if (t > 240) L('PBOY91 Main Processor : Pentium-ish 133MHz', 3);
+    if (t > 240) L('PBOY Main Processor : Pentium-ish 133MHz', 3);
     if (t > 340) {
       const kb = Math.min(640, Math.floor(clamp((t - 340) / 620, 0, 1) * 640 / 16) * 16);
       L('Memory Test : ' + String(kb).padStart(4, ' ') + 'K' + (kb >= 640 ? ' OK' : ''), 4);
@@ -1170,12 +1169,12 @@ export class ScreenOS {
     if (t > 1720) L('Detecting projects ........' + dots(t, 1720) + (t > 2080 ? ` ${nNew} new, ${nOld} archived` : ''), 9);
     if (t > 2260) {
       const blink = Math.floor(t / 250) % 2 === 0 ? '_' : ' ';
-      L('Starting pboy91...' + blink, 11, white);
+      L('Starting pboy...' + blink, 11, white);
     }
     // footer
     const fy = this.H - 30 - lh * 2;
     this.txt('Press DEL to enter SETUP, or any key to skip', x0, fy + lh / 2, fs, grey, { font: MONO });
-    this.txt('12/24/91-i2AM-PBOY91-00', x0, fy + lh * 1.5, fs, '#8a8a8a', { font: MONO });
+    this.txt('12/24-i2AM-PBOY-00', x0, fy + lh * 1.5, fs, '#8a8a8a', { font: MONO });
   }
 
   _buildSky() {
@@ -1213,7 +1212,7 @@ export class ScreenOS {
     // door + trail + wordmark, centred on (cx, cy). size = wordmark px
     const dh = size * 1.55;
     const dw = dh * 0.68;
-    const wordW = this.tw('pboy91', size, 700);
+    const wordW = this.tw('pboy', size, 700);
     const gap = size * 0.35;
     const total = dw + gap + wordW;
     const x0 = cx - total / 2 + size * 0.25;
@@ -1233,9 +1232,9 @@ export class ScreenOS {
     this.g.globalAlpha = 1;
     this.door(x0, dy, dh);
     const tx = x0 + dw + gap;
-    this.txt('Chen Corp', tx + 3, dy + size * 0.12, size * 0.26, '#ffffff', { weight: 600 });
-    this.txt('pboy91', tx + size * 0.05, cy + size * 0.08 + size * 0.05, size, '#00000066', { weight: 700 });
-    this.txt('pboy91', tx, cy + size * 0.08, size, '#ffffff', { weight: 700 });
+    this.txt(COMPANY.name, tx + 3, dy + size * 0.12, size * 0.26, '#ffffff', { weight: 600 });
+    this.txt('pboy', tx + size * 0.05, cy + size * 0.08 + size * 0.05, size, '#00000066', { weight: 700 });
+    this.txt('pboy', tx, cy + size * 0.08, size, '#ffffff', { weight: 700 });
     if (sub) this.txt(sub, tx + 3, dy + dh + size * 0.12, size * 0.25, '#ffffff', { weight: 600 });
   }
 
@@ -1265,7 +1264,7 @@ export class ScreenOS {
     g.fillRect(0, 0, this.CW, this.CH);
     const fs = this.phone ? 20 : 26;
     const dots = '.'.repeat(1 + (Math.floor(t / 150) % 3));
-    this.txt('Resuming pboy91' + dots.padEnd(3, ' '), this.W / 2 - this.tw('Resuming pboy91...', fs, 400, MONO) / 2, this.H / 2, fs, '#c4c4c4', { font: MONO });
+    this.txt('Resuming pboy' + dots.padEnd(3, ' '), this.W / 2 - this.tw('Resuming pboy...', fs, 400, MONO) / 2, this.H / 2, fs, '#c4c4c4', { font: MONO });
     const bw = this.phone ? 200 : 260, bh = 10;
     const bx = this.W / 2 - bw / 2, by = this.H / 2 + fs;
     this.fr(bx, by, bw, bh, '#2a2a2a');
@@ -1280,7 +1279,7 @@ export class ScreenOS {
     g.fillRect(0, 0, this.CW, this.CH);
     const size = this.phone ? 50 : 64;
     this._logo(this.W / 2, this.H * 0.4, size, null);
-    const msg = this._phase === 'restart' ? 'pboy91 is restarting...' : 'pboy91 is shutting down...';
+    const msg = this._phase === 'restart' ? 'pboy is restarting...' : 'pboy is shutting down...';
     const fs = this.phone ? 15 : 20;
     this.txt(msg, this.W / 2, this.H * 0.66, fs, '#ffffff', { align: 'center', weight: 600 });
     this.txt('Saving your unsaved side projects', this.W / 2, this.H * 0.66 + fs * 1.5, fs * 0.7, '#dbe8ff', { align: 'center' });
@@ -1584,9 +1583,8 @@ export class ScreenOS {
       { id: 'projects', label: 'My Projects', icon: 'folder', sub: this.phone ? null : 'projects' },
       games ? { id: 'games', label: 'Games', icon: 'games', sub: this.phone ? null : 'games' } : null,
       { id: 'resume', label: 'Resume (missing)', icon: 'pdf' },
-      { id: 'about', label: 'About Ian', icon: 'notepad' },
       { id: 'contact', label: 'Contact', icon: 'card' },
-      { id: 'terminal', label: 'PBOY-DOS Prompt', icon: 'dos' },
+      { id: 'terminal', label: 'Terminal', icon: 'dos' },
       games ? null : { id: 'mines', label: 'Mines', icon: 'mine' },
     ];
     if (!this.phone) {
@@ -1625,9 +1623,6 @@ export class ScreenOS {
     g.fillStyle = '#ffffff';
     g.fillText('pboy', 0, 0);
     const pw = g.measureText('pboy').width;
-    g.fillStyle = '#c8d8ff';
-    g.font = this.font(bfs, 400);
-    g.fillText('91', pw + 2, 0);
     g.restore();
 
     let cy = by;
@@ -1757,7 +1752,7 @@ export class ScreenOS {
     const M = this.M, B = this.B, fs = M.fs.body;
     const w = Math.min(this.W - 16, this.phone ? 380 : 360), h = this.phone ? 220 : 200;
     const x = (this.W - w) / 2, y = (this.H - M.taskH - h) / 2;
-    this._chrome({ x, y, w, h }, 'Shut Down pboy91', 'monitor', true, { dialog: true, close: () => this._dialogNo() });
+    this._chrome({ x, y, w, h }, 'Shut Down pboy', 'monitor', true, { dialog: true, close: () => this._dialogNo() });
     const cx = x + B * 3, cy = y + B * 3 + M.titleH;
     this.icon('monitor', cx + 14, cy + 16, 32);
     const tx = cx + 62;
@@ -1988,7 +1983,6 @@ export class ScreenOS {
     switch (w.kind) {
       case 'welcome': return '/';
       case 'projects': return w.data.page ? '/projects/' + w.data.page : '/projects';
-      case 'about': return '/about';
       case 'resume': return '/resume';
       case 'contact': return '/contact';
       case 'terminal': return '/terminal';
@@ -2031,7 +2025,7 @@ export class ScreenOS {
         this._openWindow('projects', Object.assign({ page: id }, o));
         return true;
       }
-      case 'about': case 'resume': case 'contact': case 'terminal': case 'mines':
+      case 'resume': case 'contact': case 'terminal': case 'mines':
         this._openWindow(head, o); return true;
       case 'dos': this._openWindow('terminal', o); return true;
       default: this._openWindow('welcome', o); return false;
@@ -2091,7 +2085,7 @@ export class ScreenOS {
     if (w.app) return this._drawAppWindow(w, cr, r);
     this.pushClip(cr.x, cr.y, cr.w, cr.h);
     const fn = {
-      welcome: this._drawWelcome, projects: this._drawProjects, about: this._drawAbout, resume: this._drawResume2,
+      welcome: this._drawWelcome, projects: this._drawProjects, resume: this._drawResume2,
       contact: this._drawContact, terminal: this._drawTerminal, mines: this._drawMines, recycle: this._drawRecycle,
       games: this._drawGames, display: this._drawDisplay,
     }[w.kind];
@@ -2187,7 +2181,6 @@ export class ScreenOS {
     this.txt('Welcome to ', x, hy, hs, C.black);
     const wx = x + this.tw('Welcome to ', hs);
     this.txt('pboy', wx, hy, hs, C.black, { weight: 700 });
-    this.txt('91', wx + this.tw('pboy', hs, 700) + 1, hy, hs, '#1084d0', { weight: 700 });
 
     const buttons = [
       { id: 'w:projects', label: 'See my projects', icon: 'folder', primary: true, go: () => this._openWindow('projects', { page: null }) },
@@ -2268,7 +2261,7 @@ export class ScreenOS {
   _projUrlLabel(p) {
     const u = p.url || '';
     if (/^https?:\/\//.test(u)) return u.replace(/^https?:\/\//, '').replace(/\/$/, '');
-    return 'ianchen.xyz' + u.replace(/\/$/, '');
+    return u.replace(/\/$/, '') || '/';
   }
 
   _drawProjects(w, r) {
@@ -2393,39 +2386,6 @@ export class ScreenOS {
     });
   }
 
-  // ----------------------------------------------------------------- about
-
-  _drawAbout(w, r) {
-    const M = this.M, fs = M.fs, B = this.B;
-    const mh = this.phone ? 24 : 22;
-    let mx = r.x + 6;
-    for (const m of ['File', 'Edit', 'Search', 'Help']) {
-      this.txt(m, mx + 4, r.y + mh / 2, fs.ui, C.black);
-      mx += this.tw(m, fs.ui) + 16;
-    }
-    const y = r.y + mh;
-    this.bevel(r.x, y, r.w, r.h - mh, 'field');
-    const O = this.OWNER;
-    const name = O.name || 'Ian';
-    const text = [
-      `${name.split(' ')[0]}. Makes software.`,
-      '',
-      'Some of it has users. I am most of them.',
-      '',
-      'Interests include starting things.',
-      '',
-      'The computer was not necessary.',
-      '',
-      'There was a resume. It is missing.',
-    ].join('\n');
-    const size = this.phone ? fs.mono : 19;
-    this._scrollArea(w, 'text', r.x + B * 2, y + B * 2, r.w - B * 4, r.h - mh - B * 4, (x, y0, wd) => {
-      const end = this.para(text, x + 10, y0 + 8, wd - 20, size, C.black, { font: MONO, lh: 1.05 });
-      // a blinking caret at the end, like a file that was just saved
-      return end - y0 + 12;
-    });
-  }
-
   // ---------------------------------------------------------------- resume
 
   // The resume was deleted on purpose. Everything that used to open it lands here.
@@ -2465,7 +2425,7 @@ export class ScreenOS {
     y += 26;
     const rows = [
       { id: 'github', label: 'GitHub', sub: (this.LINKS.github || '').replace(/^https?:\/\/(www\.)?/, ''), url: this.LINKS.github, icon: 'github' },
-      { id: 'linkedin', label: 'LinkedIn', sub: (this.LINKS.linkedin || '').replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''), url: this.LINKS.linkedin, icon: 'linkedin' },
+      { id: 'linkedin', label: 'LinkedIn', sub: 'linkedin.com', url: this.LINKS.linkedin, icon: 'linkedin' },
     ].filter((q) => q.url);
     const rh = this.phone ? 52 : 54;
     for (const q of rows) {
@@ -2507,12 +2467,12 @@ export class ScreenOS {
   _termInit(w) {
     w.data = { lines: [], input: '', hist: [], hi: -1, lastKey: this.now };
     const P = (s, a) => w.data.lines.push({ t: s, a });
-    P('pboy91 [Version 4.51.1991]');
-    P('(C) Copyright Chen Corp 1991-2026.');
+    P('pboy [Version 4.51]');
+    P('(C) Copyright ' + COMPANY.name + '.');
     P('');
     P('Available commands:');
     P('  help   dir   open <project>   resume   contact');
-    P('  about  games   mines   paint   cls   exit');
+    P('  games  mines   paint   cls   exit');
     P('');
     P('Try "dir" to list my projects.');
     P('');
@@ -2566,7 +2526,7 @@ export class ScreenOS {
       else if (hits.length > 1) this._termPrint(w, hits.map((p) => p.id).join('  '));
       return;
     }
-    const cmds = ['help', 'dir', 'open ', 'resume', 'contact', 'about', 'games', 'mines', 'paint', 'taskmgr', 'cls', 'ver', 'exit', ...this.apps.map((a) => a.id)];
+    const cmds = ['help', 'dir', 'open ', 'resume', 'contact', 'games', 'mines', 'paint', 'taskmgr', 'cls', 'ver', 'exit', ...this.apps.map((a) => a.id)];
     const hits = cmds.filter((c) => c.startsWith(v.toLowerCase()));
     if (v && hits.length === 1) w.data.input = hits[0];
   }
@@ -2605,7 +2565,6 @@ export class ScreenOS {
         P('open <project>    open one, like "open kat"');
         P('resume            my resume (missing)');
         P('contact           where to find me');
-        P('about             a bit about me');
         P('games             open the Games folder');
         P('mines             play Mines');
         P('paint             open pboyPaint');
@@ -2616,7 +2575,7 @@ export class ScreenOS {
         P('');
         break;
       case 'dir': case 'ls': {
-        P(' Volume in drive C is PBOY91');
+        P(' Volume in drive C is PBOY');
         P(' Directory of C:\\PROJECTS');
         P('');
         for (const p of this.PROJECTS) {
@@ -2634,7 +2593,7 @@ export class ScreenOS {
         if (!arg) { P('Usage: open <project>. Try "dir" first.'); P(''); break; }
         const a = arg.toLowerCase();
         if (['resume', 'resume.pdf'].includes(a)) return this._termRun(w, 'resume');
-        if (['mines', 'contact', 'about', 'games', 'paint'].includes(a)) return this._termRun(w, a);
+        if (['mines', 'contact', 'games', 'paint'].includes(a)) return this._termRun(w, a);
         const ap = this._app(a);
         if (ap) return this._termRun(w, ap.id);
         if (a === 'projects' || a === 'my projects') { P('Opening My Projects...'); P(''); this._openWindow('projects', { page: null }); break; }
@@ -2652,12 +2611,7 @@ export class ScreenOS {
         break;
       case 'contact':
         if (this.LINKS.github) P('GitHub    ' + this.LINKS.github, { url: this.LINKS.github });
-        if (this.LINKS.linkedin) P('LinkedIn  ' + this.LINKS.linkedin, { url: this.LINKS.linkedin });
-        P('');
-        break;
-      case 'about': case 'whoami':
-        P((O.name || 'Ian').split(' ')[0] + '. ' + (O.role || ''));
-        P(O.blurb || '');
+        if (this.LINKS.linkedin) P('LinkedIn  click to open profile', { url: this.LINKS.linkedin });
         P('');
         break;
       case 'mines': case 'winmine': case 'minesweeper':
@@ -2681,9 +2635,9 @@ export class ScreenOS {
         this._showCloseProgram();
         break;
       case 'cls': case 'clear': w.data.lines = []; break;
-      case 'ver': P(''); P('pboy91 Version 4.51. It works on my machine.'); P(''); break;
+      case 'ver': P(''); P('pboy Version 4.51. It works on my machine.'); P(''); break;
       case 'exit': case 'quit': this._close(w); break;
-      case 'win': P("You're already in pboy91."); P(''); break;
+      case 'win': P("You're already in pboy."); P(''); break;
       case 'sudo': P('Nice try. This is DOS.'); P(''); break;
       case 'hi': case 'hello': case 'hey': P('Hi! Type "help" to see what I can do.'); P(''); break;
       case 'format': case 'del': case 'rm': case 'deltree': P('Access denied. Nice try though.'); P(''); break;
@@ -3466,7 +3420,7 @@ export class ScreenOS {
     const top = y + B * 3 + M.titleH + pad;
     const bh = this.phone ? 30 : 26;
     const by = y + h - B * 3 - pad - bh;
-    const note = d.note || 'WARNING: Pressing CTRL+ALT+DEL again will restart pboy91. Unsaved side projects will be lost.';
+    const note = d.note || 'WARNING: Pressing CTRL+ALT+DEL again will restart pboy. Unsaved side projects will be lost.';
     const nlines = this.wrap(note, cw, fs.sm);
     const noteH = Math.max(2, nlines.length) * fs.sm * 1.4;
     const rows = this._cpRows();

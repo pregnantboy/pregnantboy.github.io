@@ -1,6 +1,6 @@
-// Three hand-made floors of Chen Corp HQ, 24 x 24 cells each.
+// Three hand-made floors of company HQ, 24 x 24 cells each.
 //
-// Walls:  # office   C cubicle   W window   G glass   B whiteboard   P poster   R server rack   X pboy91 exit door
+// Walls:  # office   C cubicle   W window   G glass   B whiteboard   P poster   R server rack   X pboy exit door
 // Doors:  D door (slides)   L locked door (needs the access badge)   $ secret wall (push it with Use)
 // Start:  ^ > v <  (facing)
 // Enemies: b Bug   s Scope Creep   m Meeting Invite   O The Deadline
@@ -11,7 +11,7 @@
 export const FLOORS = [
   {
     name: 'OPEN PLAN',
-    sub: 'FIND THE PBOY91 DOOR',
+    sub: 'FIND THE PBOY DOOR',
     theme: 0,
     projects: ['kat', 'lololofi', 'splitdong'],
     par: 90,

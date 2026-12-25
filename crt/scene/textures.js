@@ -287,7 +287,7 @@ export function posterTexture(w = 512, h = 720) {
   ctx.fillText("LATE NIGHT", cx, h * 0.87);
   ctx.font = '400 34px "VT323", monospace';
   ctx.fillStyle = "#c9bfa8";
-  ctx.fillText("BUILDS  \u00b7  EST. 1996", cx, h * 0.93);
+  ctx.fillText("BUILDS  \u00b7  ALL NIGHT", cx, h * 0.93);
   // paper wear
   const img = ctx.getImageData(0, 0, w, h);
   for (let i = 0; i < img.data.length; i += 4) {

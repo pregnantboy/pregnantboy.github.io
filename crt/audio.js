@@ -1,7 +1,7 @@
 // Every sound is synthesised with Web Audio. No sound files, nothing to license.
 // Muted until the visitor's first gesture; the mute choice is remembered.
 
-const KEY = "pboy91:muted";
+const KEY = "pboy:muted";
 let ac = null, out = null, NOISE = null;
 let muted = false;
 try { muted = localStorage.getItem(KEY) === "1"; } catch (e) { /* private mode */ }

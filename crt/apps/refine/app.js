@@ -1,4 +1,5 @@
-// Microdata Cleaning: Chen Corp's quarterly number refinement program, for the pboy91 desktop.
+// Microdata Cleaning: the company's quarterly number refinement program, for the pboy desktop.
+import { COMPANY } from '../../data.js';
 // A field of digits. Most of them are fine. Some of them are not. Box the ones that are
 // not fine and put them in a bin. Fill every bin to close the file.
 // Everything is drawn in code. No assets, no libraries.
@@ -6,7 +7,7 @@
 export const META = { id: 'microdata', title: 'Microdata Cleaning', route: '/apps/microdata' };
 // The save key keeps its old name so progress from before the rename carries over.
 
-const SAVE_KEY = 'pboy91:refine:v1';
+const SAVE_KEY = 'pboy:refine:v1';
 const COLS = 56, ROWS = 34, N = COLS * ROWS;
 const CLUSTERS = 12;
 const FONT = '"VT323", "Courier New", monospace';
@@ -135,7 +136,7 @@ export function drawIcon(ctx, x, y, size) {
   ctx.restore();
 }
 
-// the Chen Corp mark: a door in a frame, four panes in four phosphor shades, a knob.
+// the company mark: a door in a frame, four panes in four phosphor shades, a knob.
 function drawLogo(ctx, x, y, h) {
   const w = Math.round(h * 0.7), b = Math.max(2, Math.round(h * 0.08));
   x = Math.round(x); y = Math.round(y); h = Math.round(h);
@@ -407,10 +408,10 @@ export function createApp(env = {}) {
     const lh = Math.round(h * 0.62);
     const lw = drawLogo(ctx, pad, (h - lh) / 2, lh);
     const tx = pad + lw + Math.round(8 * u);
-    txt(ctx, 'CHEN CORP', tx, h * 0.36, 17 * u, C.hi, 'left', LOGO_FONT);
+    txt(ctx, COMPANY.name.toUpperCase(), tx, h * 0.36, 17 * u, C.hi, 'left', LOGO_FONT);
     txt(ctx, 'MICRODATA CLEANING', tx, h * 0.68, 15 * u, C.dim);
     ctx.font = Math.round(17 * u) + 'px ' + LOGO_FONT;
-    const nameW = Math.max(ctx.measureText('CHEN CORP').width, (ctx.font = Math.round(15 * u) + 'px ' + FONT, ctx.measureText('MICRODATA CLEANING').width));
+    const nameW = Math.max(ctx.measureText(COMPANY.name.toUpperCase()).width, (ctx.font = Math.round(15 * u) + 'px ' + FONT, ctx.measureText('MICRODATA CLEANING').width));
     // the file bar, filled to the completion percentage
     const bx = Math.round(tx + nameW + 16 * u), by = Math.round(h * 0.18), bw = Math.round(w - bx - pad), bh = Math.round(h * 0.64);
     const t = Math.max(2, Math.round(1.5 * u));
@@ -725,7 +726,7 @@ export function createApp(env = {}) {
     ctx.globalAlpha = k;
     const lw = Math.round(lh * 0.7);
     drawLogo(ctx, w / 2 - lw / 2, cy - lh, lh);
-    txt(ctx, 'CHEN CORP', w / 2, cy + 26 * u, 34 * u, C.hi, 'center', LOGO_FONT);
+    txt(ctx, COMPANY.name.toUpperCase(), w / 2, cy + 26 * u, 34 * u, C.hi, 'center', LOGO_FONT);
     txt(ctx, 'MICRODATA CLEANING  v1.0', w / 2, cy + 58 * u, 24 * u, C.digit, 'center');
     txt(ctx, 'Quarterly Number Refinement', w / 2, cy + 82 * u, 19 * u, C.dim, 'center');
     const pct = filePct();
@@ -782,7 +783,7 @@ export function createApp(env = {}) {
       ctx.globalAlpha = 1;
     }
     y = cupY + p * 13;
-    const lines = ['Chen Corp thanks you.', 'A coffee voucher has been issued to your desk.', 'There is no desk.'];
+    const lines = [COMPANY.name + ' thanks you.', 'A coffee voucher has been issued to your desk.', 'There is no desk.'];
     lines.forEach((l, i) => {
       const a = clamp((t - 2.2 - i * 1.1) / 0.5, 0, 1);
       if (a <= 0) return;
