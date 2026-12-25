@@ -573,3 +573,146 @@ export function puffTexture(size = 64) {
   ctx.fillRect(0, 0, size, size);
   return texFrom(c);
 }
+
+// ---------------------------------------------------------------------------
+// Portraits on the back wall. Each is a canvas: matte, painting and a brass plaque.
+
+function rng(seed) {
+  let s = seed >>> 0 || 1;
+  return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+}
+
+function matteAndPlaque(ctx, w, h, lines) {
+  ctx.fillStyle = "#d9cfb8";
+  ctx.fillRect(0, 0, w, h);
+  const ph = h * 0.11, py = h - ph - h * 0.035, pw = w * 0.62, px = (w - pw) / 2;
+  const g = ctx.createLinearGradient(0, py, 0, py + ph);
+  g.addColorStop(0, "#c9a45a");
+  g.addColorStop(0.5, "#e6c77e");
+  g.addColorStop(1, "#9c7b3a");
+  ctx.fillStyle = g;
+  ctx.fillRect(px, py, pw, ph);
+  ctx.fillStyle = "#3a2a10";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  lines.forEach((l, i) => {
+    const big = i === 0;
+    ctx.font = `${big ? 700 : 400} ${Math.round(ph * (big ? 0.3 : 0.2))}px Georgia, "Times New Roman", serif`;
+    ctx.fillText(l, w / 2, py + ph * (0.3 + i * 0.27), pw * 0.92);
+  });
+  return { x: w * 0.08, y: w * 0.08, w: w * 0.84, h: py - w * 0.08 - h * 0.035 };
+}
+
+/** The founder: an invented man in an old oil portrait, face in shadow. visit nudges it each time. */
+export function dorrPortraitTexture(visit = 0, lines = ["ANSEL DORR"]) {
+  const W = 512, H = 700;
+  const c = makeCanvas(W, H);
+  const ctx = c.getContext("2d");
+  const P = matteAndPlaque(ctx, W, H, lines);
+  const r = rng(9157 + visit * 7919);
+  const v = Math.min(visit, 24);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(P.x, P.y, P.w, P.h);
+  ctx.clip();
+  // umber ground
+  const bg = ctx.createRadialGradient(P.x + P.w * 0.4, P.y + P.h * 0.35, 10, P.x + P.w * 0.5, P.y + P.h * 0.5, P.w);
+  bg.addColorStop(0, "#4a3a28");
+  bg.addColorStop(1, "#1a130c");
+  ctx.fillStyle = bg;
+  ctx.fillRect(P.x, P.y, P.w, P.h);
+  // a door behind him, ajar; it opens a little wider each visit
+  const dx = P.x + P.w * 0.7, dy = P.y + P.h * 0.12, dw = P.w * 0.24, dh = P.h * 0.62;
+  ctx.fillStyle = "#2a1e13";
+  ctx.fillRect(dx, dy, dw, dh);
+  const gap = 3 + v * 1.4;
+  ctx.fillStyle = "#e9d6a4";
+  ctx.fillRect(dx + 4, dy + 4, gap, dh - 8);
+  ctx.fillStyle = "#3a2a1a";
+  ctx.fillRect(dx + 4 + gap, dy + 4, dw - 8 - gap, dh - 8);
+  // body: dark coat, shoulders
+  const cx = P.x + P.w * (0.42 + v * 0.004), sh = P.y + P.h * 0.62;
+  ctx.fillStyle = "#151210";
+  ctx.beginPath();
+  ctx.moveTo(P.x - 10, P.y + P.h + 10);
+  ctx.quadraticCurveTo(cx - P.w * 0.42, sh - 10, cx - P.w * 0.2, sh - 30);
+  ctx.lineTo(cx + P.w * 0.2, sh - 30);
+  ctx.quadraticCurveTo(cx + P.w * 0.42, sh - 10, P.x + P.w + 10, P.y + P.h + 10);
+  ctx.closePath();
+  ctx.fill();
+  // collar and tie
+  ctx.fillStyle = "#d8d0bf";
+  ctx.beginPath();
+  ctx.moveTo(cx - 26, sh - 34);
+  ctx.lineTo(cx, sh + 22);
+  ctx.lineTo(cx + 26, sh - 34);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "#3a1414";
+  ctx.beginPath();
+  ctx.moveTo(cx - 7, sh - 24);
+  ctx.lineTo(cx + 7, sh - 24);
+  ctx.lineTo(cx + 10, sh + 40);
+  ctx.lineTo(cx, sh + 52);
+  ctx.lineTo(cx - 10, sh + 40);
+  ctx.closePath();
+  ctx.fill();
+  // head, turned a touch toward the door, in shadow but for a rim of light
+  const tilt = (r() - 0.5) * 0.08 + v * 0.006;
+  const hx = cx + 4 + v * 0.6, hy = sh - 96, hw = 60, hh = 78;
+  ctx.save();
+  ctx.translate(hx, hy);
+  ctx.rotate(tilt);
+  ctx.fillStyle = "#151210";
+  ctx.fillRect(-16, 50, 32, 40); // neck
+  ctx.fillStyle = "#2a1f18";
+  ctx.beginPath();
+  ctx.ellipse(0, 0, hw, hh, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#0f0c0a"; // hair
+  ctx.beginPath();
+  ctx.ellipse(-4, -hh * 0.55, hw * 1.02, hh * 0.5, 0, Math.PI, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = `rgba(214, 176, 120, ${0.5 + r() * 0.2})`; // rim light on the far cheek
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, hw - 2, hh - 2, 0, -0.6, 0.9);
+  ctx.stroke();
+  ctx.fillStyle = "rgba(214, 176, 120, 0.35)"; // ear
+  ctx.beginPath();
+  ctx.ellipse(hw - 2, 4, 7, 14, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  // varnish and craquelure
+  ctx.fillStyle = "rgba(120, 80, 20, 0.12)";
+  ctx.fillRect(P.x, P.y, P.w, P.h);
+  ctx.strokeStyle = "rgba(0,0,0,0.18)";
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 60; i++) {
+    let x = P.x + r() * P.w, y = P.y + r() * P.h;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    for (let k = 0; k < 4; k++) { x += (r() - 0.5) * 24; y += (r() - 0.5) * 24; ctx.lineTo(x, y); }
+    ctx.stroke();
+  }
+  ctx.restore();
+  return texFrom(c);
+}
+
+/** An empty frame: primed canvas, nothing painted on it yet. */
+export function emptyFrameTexture(lines = ["PORTRAIT PENDING"]) {
+  const W = 400, H = 540;
+  const c = makeCanvas(W, H);
+  const ctx = c.getContext("2d");
+  const P = matteAndPlaque(ctx, W, H, lines);
+  ctx.fillStyle = "#e9e3d4";
+  ctx.fillRect(P.x, P.y, P.w, P.h);
+  const r = rng(41);
+  ctx.fillStyle = "rgba(160, 150, 130, 0.08)";
+  for (let i = 0; i < 400; i++) ctx.fillRect(P.x + r() * P.w, P.y + r() * P.h, 2, 2);
+  // a paler patch where something used to hang, pinned label
+  ctx.strokeStyle = "rgba(120, 110, 90, 0.25)";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(P.x + P.w * 0.18, P.y + P.h * 0.14, P.w * 0.64, P.h * 0.72);
+  return texFrom(c);
+}

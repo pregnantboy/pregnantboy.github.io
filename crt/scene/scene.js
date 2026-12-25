@@ -82,6 +82,8 @@ export const CONFIG = {
     blindDrop: 0.92, // how far down the blinds hang (fraction of window height)
     blindTilt: 0.55, // slat angle (rad); 0 = open, ~1.4 = closed
     poster: [-0.42, 0.8, -0.497],
+    // the founder's portrait and the empty frame beside it, left of the lamp
+    portraits: { dorr: { pos: [-1.13, 0.4], w: 0.24, h: 0.33 }, milchick: { pos: [-1.45, 0.4], w: 0.19, h: 0.26 } },
   },
 
   // desk top slab (the `desk` key above is the camera view)
@@ -232,7 +234,7 @@ async function waitForFonts() {
  *             hover?(label: string | null, x?: number, y?: number): void,
  *             sfx?(name: string): void } }} opts
  */
-export async function createScene({ container, uiCanvas, reduced = false, mobile = false, hooks = {} }) {
+export async function createScene({ container, uiCanvas, reduced = false, mobile = false, visit = 0, hooks = {} }) {
   if (!container) throw new Error("createScene: container is required");
   if (!uiCanvas) throw new Error("createScene: uiCanvas is required");
   assertWebGL2();
@@ -292,7 +294,7 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(CONFIG.colors.background);
   scene.fog = new THREE.Fog(CONFIG.colors.background, 3.2, 9);
-  const world = buildWorld(CONFIG, { mobile, reduced, uiTexture });
+  const world = buildWorld(CONFIG, { mobile, reduced, uiTexture, visit });
   scene.add(world.root);
   const refs = world.refs;
   const { glass, screenMat } = refs;

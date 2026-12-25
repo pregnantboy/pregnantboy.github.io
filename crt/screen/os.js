@@ -8,6 +8,7 @@
 
 import { createPaint, paintIcon } from './paint.js';
 import { COMPANY } from '../data.js';
+import { LORE } from '../lore.js';
 
 const UI = '"Pixelify Sans", "Trebuchet MS", Verdana, sans-serif';
 const MONO = '"VT323", "Lucida Console", "Courier New", monospace';
@@ -26,6 +27,8 @@ const KINDS = {
   resume: { title: 'Resume.pdf', icon: 'pdf', w: 430, h: 262 },
   contact: { title: 'Contact', icon: 'card', w: 420, h: 236 },
   novel: { title: 'Notepad', icon: 'notepad', w: 600, h: 460 },
+  handbook: { title: LORE.handbookName + ' - Notepad', icon: 'notepad', w: 560, h: 440 },
+  chapel: { title: LORE.chapelTitle, icon: 'door', w: 600, h: 430 },
   terminal: { title: 'Terminal', icon: 'dos', w: 620, h: 380 },
   mines: { title: 'Mines', icon: 'mine', w: 236, h: 318 },
   recycle: { title: 'Recycle Bin', icon: 'bin', w: 400, h: 250 },
@@ -51,6 +54,7 @@ const DESKTOP_ICONS = [
   { id: 'resume', label: 'Resume.pdf', icon: 'pdf', tip: 'Shortcut to Resume.pdf', shortcut: true },
   { id: 'contact', label: 'Contact', icon: 'card', tip: 'Say hi' },
   { id: 'novel', label: 'novel_final_v9.txt', icon: 'notepad', tip: 'Work in progress' },
+  { id: 'handbook', label: LORE.handbookName, icon: 'notepad', tip: 'Required reading' },
   { id: 'terminal', label: 'Terminal', icon: 'dos', tip: 'For keyboard people' },
   { id: 'mines', label: 'Mines', icon: 'mine', tip: "Don't click the mines" },
   { id: 'recycle', label: 'Recycle Bin', icon: 'bin', tip: 'Nothing to see here' },
@@ -157,6 +161,9 @@ export class ScreenOS {
     this.cursorKey = null;
     this.cursorState = null;
     this.novel = { state: 'idle', text: '', lines: null, cols: 0 };
+    this.texts = { novel: this.novel, handbook: { state: 'ready', text: LORE.handbook, lines: null, cols: 0 } };
+    this.memo = { shown: 0, next: LORE.memoFirst * 1000, desk: 0, last: 0, i: 0 };
+    this.lastUrlAt = -1e9;
     this.audio = audio;
     this.hooks = hooks || {};
 
@@ -479,6 +486,7 @@ export class ScreenOS {
     }
 
     const ph = this._phase;
+    this._tickMemo(now);
     if (ph === 'post') {
       this.sceneDirty = true;
       if (t >= 2550) this._setPhase('splash');
@@ -565,7 +573,7 @@ export class ScreenOS {
   // --------------------------------------------------------------- helpers
 
   _a(name, ...args) { try { const a = this.audio; if (a && typeof a[name] === 'function') a[name](...args); } catch (e) { /* */ } }
-  _h(name, ...args) { try { const h = this.hooks; if (h && typeof h[name] === 'function') return h[name](...args); } catch (e) { /* */ } return undefined; }
+  _h(name, ...args) { if (name === 'openUrl') this.lastUrlAt = this.now; try { const h = this.hooks; if (h && typeof h[name] === 'function') return h[name](...args); } catch (e) { /* */ } return undefined; }
   _invalidate() { this.sceneDirty = true; this.cursorDirty = true; }
   _fontsChanged() {
     this.measureCache.clear();
@@ -2032,6 +2040,8 @@ export class ScreenOS {
       case 'resume': return '/resume';
       case 'contact': return '/contact';
       case 'novel': return '/novel';
+      case 'handbook': return '/handbook';
+      case 'chapel': return '/';
       case 'terminal': return '/terminal';
       case 'mines': return '/mines';
       case 'games': return '/games';
@@ -2072,7 +2082,7 @@ export class ScreenOS {
         this._openWindow('projects', Object.assign({ page: id }, o));
         return true;
       }
-      case 'resume': case 'contact': case 'terminal': case 'mines': case 'novel':
+      case 'resume': case 'contact': case 'terminal': case 'mines': case 'novel': case 'handbook':
         this._openWindow(head, o); return true;
       case 'dos': this._openWindow('terminal', o); return true;
       default: this._openWindow('welcome', o); return false;
@@ -2133,7 +2143,7 @@ export class ScreenOS {
     this.pushClip(cr.x, cr.y, cr.w, cr.h);
     const fn = {
       welcome: this._drawWelcome, projects: this._drawProjects, resume: this._drawResume2,
-      contact: this._drawContact, novel: this._drawNovel, terminal: this._drawTerminal, mines: this._drawMines, recycle: this._drawRecycle,
+      contact: this._drawContact, novel: this._drawNovel, handbook: this._drawNovel, chapel: this._drawChapel, terminal: this._drawTerminal, mines: this._drawMines, recycle: this._drawRecycle,
       games: this._drawGames, display: this._drawDisplay,
     }[w.kind];
     try { fn.call(this, w, cr); } catch (e) { if (typeof console !== 'undefined') console.error(e); }
@@ -2468,8 +2478,7 @@ export class ScreenOS {
   }
 
   // Monospace wrap that keeps leading spaces and indents the rest of a wrapped line to match.
-  _novelWrap(cols) {
-    const n = this.novel;
+  _novelWrap(cols, n = this.novel) {
     if (n.lines && n.cols === cols) return n.lines;
     const out = [];
     for (const raw of n.text.split('\n')) {
@@ -2494,7 +2503,7 @@ export class ScreenOS {
 
   _drawNovel(w, r) {
     const M = this.M, fs = M.fs, B = this.B;
-    this._novelLoad();
+    if (w.kind === 'novel') this._novelLoad();
     const mh = this.phone ? 24 : 22;
     let mx = r.x + 6;
     for (const m of ['File', 'Edit', 'Search', 'Help']) {
@@ -2504,7 +2513,7 @@ export class ScreenOS {
     this.txt('Read-only', r.x + r.w - 8, r.y + mh / 2, fs.sm, '#606060', { align: 'right' });
     const y = r.y + mh;
     this.bevel(r.x, y, r.w, r.h - mh, 'field');
-    const n = this.novel;
+    const n = this.texts[w.kind] || this.novel;
     const size = this.phone ? fs.mono : 18;
     const lh = size * 1.15;
     const heavy = Math.max(1, Math.round(this.k * 0.75)); // VT323 strokes are 1 px; double them
@@ -2516,13 +2525,113 @@ export class ScreenOS {
       }
       const cw = this.tw('MMMMMMMMMM', size, 400, MONO) / 10;
       const cols = Math.max(16, Math.floor((wd - 24 - heavy / this.k) / cw) - 1);
-      const lines = this._novelWrap(cols);
+      const lines = this._novelWrap(cols, n);
       const top = y0 + 8;
       const from = Math.max(0, Math.floor((ay - top) / lh) - 1);
       const to = Math.min(lines.length, Math.ceil((ay + ah - top) / lh) + 1);
       for (let i = from; i < to; i++) if (lines[i]) this.txt(lines[i], x + 10, top + i * lh + lh / 2, size, C.black, { font: MONO, heavy });
       return lines.length * lh + 20;
     });
+  }
+
+  // ------------------------------------------------------------------ memos
+
+  // A rare memo from management. Never during an app, the novel, the chapel or right after a project link.
+  _tickMemo(now) {
+    const m = this.memo;
+    const dt = m.last ? Math.min(1000, Math.max(0, now - m.last)) : 0;
+    m.last = now;
+    if (this._phase !== 'desktop' || this.saver || this.dialog || this.menu || this.ctxMenu || this.drag) return;
+    const a = this.active && !this.active.min ? this.active : null;
+    if (a && (a.app || a.kind === 'novel' || a.kind === 'chapel')) return;
+    if (now - this.lastUrlAt < 90000 || now - (this.lastInput || 0) > 120000) return;
+    m.desk += dt;
+    if (m.shown >= LORE.memoMax || m.desk < m.next || !LORE.memos.length) return;
+    if (!m.shown) m.i = Math.floor(Math.random() * LORE.memos.length);
+    const text = LORE.memos[m.i % LORE.memos.length];
+    m.i++;
+    m.shown++;
+    const [g0, g1] = LORE.memoGap;
+    m.next = m.desk + (g0 + Math.random() * (g1 - g0)) * 1000;
+    this._a('sfx', 'click2');
+    this._msgBox(LORE.memoTitle, text + '\n\n' + LORE.memoSign, 'notepad');
+  }
+
+  // ----------------------------------------------------------------- chapel
+
+  _drawChapel(w, r) {
+    const fs = this.M.fs;
+    const X = r.x, Y = r.y, W = r.w, H = r.h;
+    const capH = this.phone ? 54 : 46;
+    const sh = H - capH; // scene height
+    const fr = (x, y, ww, hh, c) => this.fr(X + x, Y + y, ww, hh, c);
+    // wall, skirting, carpet
+    fr(0, 0, W, sh, '#3b2f26');
+    for (let i = 0; i < W; i += 18) fr(i, 0, 1, sh * 0.62, '#43362b');
+    fr(0, sh * 0.62, W, 4, '#2a211b');
+    fr(0, sh * 0.62 + 4, W, sh * 0.38 - 4, '#4a1f22');
+    for (let row = 0; row < 6; row++) {
+      const yy = sh * 0.62 + 10 + row * ((sh * 0.38 - 12) / 6);
+      for (let i = (row % 2) * 9; i < W; i += 18) fr(i, yy, 3, 2, '#5a2a2c');
+    }
+    // the frame on the back wall: the founder's place, dark inside
+    const fw = Math.min(70, W * 0.13), fh = fw * 1.25, fx = W / 2 - fw / 2, fy = sh * 0.12;
+    fr(fx - 5, fy - 5, fw + 10, fh + 10, '#6b4a22');
+    fr(fx - 2, fy - 2, fw + 4, fh + 4, '#3a2610');
+    fr(fx, fy, fw, fh, '#141110');
+    fr(fx + fw * 0.3, fy + fh * 0.25, fw * 0.4, fh * 0.75, '#1b1714'); // a shape, perhaps shoulders
+    fr(fx + fw * 0.2, fy + fh + 9, fw * 0.6, 7, '#b08a3c');
+    this.hit(X + fx - 5, Y + fy - 5, fw + 10, fh + 10, { id: 'chapel:frame', win: w, cursor: 'arrow', tip: LORE.chapelFrame });
+    // two candles
+    for (const cx of [fx - 24, fx + fw + 18]) {
+      fr(cx, fy + fh * 0.55, 6, fh * 0.45, '#e8dfc8');
+      fr(cx + 1, fy + fh * 0.55 - 7, 4, 6, '#ffb347');
+    }
+    // the door to the next room, right wall, ajar, a line of light
+    const dw = Math.min(64, W * 0.12), dh = sh * 0.58, dx = W - dw - 22, dy = sh * 0.62 - dh;
+    fr(dx - 4, dy - 4, dw + 8, dh + 4, '#2a1d12');
+    fr(dx, dy, dw, dh, '#5b3d22');
+    fr(dx + dw - 3, dy, 3, dh, '#fff3d0');
+    fr(dx + 6, dy + 6, dw - 15, dh * 0.4, '#654429');
+    fr(dx + 6, dy + dh * 0.5, dw - 15, dh * 0.44, '#654429');
+    fr(dx + dw - 14, dy + dh * 0.5, 5, 5, '#c9a44c');
+    this.hit(X + dx - 4, Y + dy - 4, dw + 8, dh + 4, {
+      id: 'chapel:door', win: w, cursor: 'hand', tip: LORE.chapelDoor,
+      onClick: () => { this._a('sfx', 'door'); this._msgBox(LORE.chapelTitle, LORE.chapelDoor, 'door'); },
+    });
+    // nine chairs in three rows, backs to us; the far row is smallest
+    const warm = 5; // middle row, right
+    for (let row = 0; row < 3; row++) {
+      const sc = 0.62 + row * 0.19;
+      const cw = Math.min(64, W * 0.1) * sc, ch = cw * 1.25;
+      const gap = cw * 0.55;
+      const total = cw * 3 + gap * 2;
+      const y0 = sh * (0.56 + row * 0.13);
+      for (let c = 0; c < 3; c++) {
+        const i = row * 3 + c;
+        const x0 = W / 2 - total / 2 + c * (cw + gap) - (2 - row) * 4;
+        fr(x0, y0 + ch * 0.55, cw, ch * 0.18, '#6a4b2e');      // seat edge
+        fr(x0 + 2, y0, cw - 4, ch * 0.58, '#7b5634');        // back
+        fr(x0 + 5, y0 + 4, cw - 10, ch * 0.5 - 6, '#5a1d26'); // upholstery
+        fr(x0 + 2, y0 + ch * 0.73, 3, ch * 0.27, '#4a331f');   // legs
+        fr(x0 + cw - 5, y0 + ch * 0.73, 3, ch * 0.27, '#4a331f');
+        if (i === warm) {
+          // the warm one: faint heat above the seat, drawn still
+          const g = this.g; g.globalAlpha = 0.35;
+          for (let k = 0; k < 3; k++) {
+            const hx = x0 + cw * (0.25 + k * 0.25);
+            for (let j = 0; j < 5; j++) fr(hx + ((j % 2) ? 2 : 0), y0 - 6 - j * 5, 2, 4, '#ff9a5a');
+          }
+          g.globalAlpha = 1;
+        }
+        this.hit(X + x0, Y + y0 - (i === warm ? 30 : 0), cw, ch + (i === warm ? 30 : 0), { id: 'chapel:chair' + i, win: w, cursor: 'arrow', tip: i === warm ? LORE.chapelWarm : LORE.chapelChair });
+      }
+    }
+    // caption
+    fr(0, sh, W, capH, '#efe6d2');
+    fr(0, sh, W, 1, '#8a7c62');
+    const lines = LORE.chapelLines;
+    lines.forEach((l, i) => this.txt(l, X + W / 2, Y + sh + capH * (i + 1) / (lines.length + 1), fs.body, i ? '#5a4c36' : '#2a2116', { align: 'center' }));
   }
 
   // ---------------------------------------------------------------- resume
@@ -2693,6 +2802,18 @@ export class ScreenOS {
   _termRun(w, line) {
     const P = (s, a) => this._termPrint(w, s, a);
     if (!line) return;
+    // not in help: the founder, the door, and the words that open it
+    const norm = (t) => String(t).toLowerCase().replace(/[^a-z]/g, '');
+    const said = norm(line);
+    if (said === norm(LORE.phrase)) {
+      for (const l of LORE.doorOpens) P(l);
+      P('');
+      this._a('sfx', 'door');
+      this._openWindow('chapel', {});
+      return;
+    }
+    if (/^(whereis|wheres|where)(mr)?(ansel)?dorr$/.test(said) || said === 'anseldorr' || said === 'mrdorr' || said === 'dorr' || said === 'whereisthefounder') { P(LORE.whereIs); P(''); return; }
+    if (['door', 'opendoor', 'openthedoor', 'nextroom', 'thenextroom', 'gotothenextroom'].includes(said)) { P(LORE.wrongDoor); P(''); return; }
     const [cmd0, ...rest] = line.split(/\s+/);
     const cmd = cmd0.toLowerCase();
     const arg = rest.join(' ');

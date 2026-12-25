@@ -181,11 +181,15 @@ async function start() {
   } catch (err) { console.warn("Microdata Cleaning not loaded:", err); }
 
   const { createScene } = await import("./scene/scene.js");
+  // how many times this browser has visited; the founder's portrait shifts a little each time
+  let visit = 0;
+  try { visit = (+localStorage.getItem("pboy:visits") || 0) + 1; localStorage.setItem("pboy:visits", String(visit)); } catch (e) { /* private mode */ }
   scene = await createScene({
     container: $("stage"),
     uiCanvas,
     reduced,
     mobile,
+    visit,
     hooks: {
       powerButton: () => (powered ? powerOff() : powerOn()),
       screenPointer: (type, x, y) => {

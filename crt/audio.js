@@ -40,7 +40,9 @@ function noise(t, d, type, f, q, p, a = 0.002) {
   s.stop(t + a + d + 0.05);
 }
 
-function tone(t, type, f0, f1, a, p, d, lp) {
+let hymnBus = null;
+
+function tone(t, type, f0, f1, a, p, d, lp, dest = out) {
   const o = ac.createOscillator(), g = ac.createGain();
   o.type = type;
   o.frequency.setValueAtTime(f0, t);
@@ -48,7 +50,7 @@ function tone(t, type, f0, f1, a, p, d, lp) {
   env(g, t, a, p, d);
   let n = o;
   if (lp) { const f = ac.createBiquadFilter(); f.frequency.value = lp; n = o.connect(f); }
-  n.connect(g).connect(out);
+  n.connect(g).connect(dest);
   o.start(t); o.stop(t + a + d + 0.05);
 }
 
@@ -157,6 +159,20 @@ export const audio = {
       case "hurt": tone(t, "sawtooth", 180, 90, 0.002, 0.18, 0.18, 900); break;
       case "pickup": tone(t, "square", 880, 0, 0.002, 0.1, 0.06, 4000); tone(t + 0.06, "square", 1320, 0, 0.002, 0.1, 0.09, 4000); break;
       case "door": noise(t, 0.45, "lowpass", 420, 1, 0.22, 0.04); tone(t, "sawtooth", 70, 55, 0.04, 0.06, 0.45, 300); break;
+      case "hymn": {
+        // an original slow hymn in beeps, about 14 s; the last note never quite resolves
+        const N = [[392, 1], [440, 1], [494, 2], [440, 1], [392, 1], [330, 2], [349, 1], [392, 1], [440, 2], [392, 1], [349, 1], [330, 2],
+          [294, 1], [330, 1], [349, 2], [392, 1], [330, 1], [294, 2], [262, 3], [277, 3]];
+        if (hymnBus) { hymnBus.gain.setTargetAtTime(0, t, 0.05); }
+        hymnBus = ac.createGain();
+        hymnBus.connect(out);
+        let d = 0;
+        for (const [f, len] of N) { tone(t + d, "square", f, 0, 0.01, 0.045, len * 0.42, 1600, hymnBus); tone(t + d, "triangle", f / 2, 0, 0.02, 0.05, len * 0.44, 900, hymnBus); d += len * 0.36; }
+        break;
+      }
+      case "hymnStop":
+        if (hymnBus) { hymnBus.gain.setTargetAtTime(0, t, 0.06); hymnBus = null; }
+        break;
       case "secret": [523, 659, 784, 1047].forEach((f, i) => tone(t + i * 0.07, "square", f, 0, 0.002, 0.08, 0.12, 3500)); break;
       case "win": [392, 523, 659, 784, 1047].forEach((f, i) => tone(t + i * 0.11, "square", f, 0, 0.004, 0.09, 0.28, 3000)); break;
       case "lose": [392, 330, 262, 196].forEach((f, i) => tone(t + i * 0.16, "triangle", f, 0, 0.004, 0.12, 0.35, 2000)); break;

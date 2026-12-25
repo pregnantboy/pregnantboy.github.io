@@ -1,5 +1,6 @@
 // Microdata Cleaning: the company's quarterly number refinement program, for the pboy desktop.
 import { COMPANY } from '../../data.js';
+import { LORE } from '../../lore.js';
 // A field of digits. Most of them are fine. Some of them are not. Box the ones that are
 // not fine and put them in a bin. Fill every bin to close the file.
 // Everything is drawn in code. No assets, no libraries.
@@ -737,6 +738,25 @@ export function createApp(env = {}) {
     ctx.globalAlpha = 1;
   }
 
+  // A Moment of Gratitude: a minute of standing after every finished file. Always skippable.
+  function endGratitude() {
+    if (st.mode !== 'grateful') return;
+    st.mode = 'reward'; st.rewardT = st.now; st.dirty = true; sfx('hymnStop'); sfx('win');
+  }
+  function drawGratitude(ctx, now) {
+    const { u, w, h } = L;
+    ctx.fillStyle = C.bg; ctx.fillRect(0, 0, w, h);
+    const left = Math.max(0, LORE.gratitudeSeconds - Math.floor((now - st.gratT) / 1000));
+    st.gratShown = Math.floor((now - st.gratT) / 1000);
+    const cx = Math.round(w / 2);
+    drawLogo(ctx, cx - Math.round(21 * u), Math.round(h * 0.12), Math.round(60 * u));
+    txt(ctx, LORE.gratitudeTitle, cx, h * 0.12 + 92 * u, 26 * u, C.hi, 'center', LOGO_FONT);
+    LORE.gratitudeLines.forEach((l, i) => txt(ctx, l, cx, h * 0.12 + 132 * u + i * 26 * u, (i ? 18 : 22) * u, i ? C.dim : C.digit, 'center'));
+    txt(ctx, String(left), cx, h * 0.12 + 222 * u, 54 * u, C.hi, 'center', LOGO_FONT);
+    const bw = Math.round(150 * u), bh = Math.round(32 * u);
+    button(ctx, LORE.gratitudeSkip, cx - bw / 2, Math.min(h - bh - 14 * u, h * 0.12 + 268 * u), bw, bh, false, () => endGratitude());
+  }
+
   function drawReward(ctx, now) {
     const { u, w, h } = L;
     const t = (now - st.rewardT) / 1000;
@@ -811,6 +831,7 @@ export function createApp(env = {}) {
     ctx.imageSmoothingEnabled = false;
     if (st.mode === 'title') drawTitle(ctx, now);
     else if (st.mode === 'reward') drawReward(ctx, now);
+    else if (st.mode === 'grateful') drawGratitude(ctx, now);
     else {
       drawField(ctx, now);
       drawHeader(ctx);
@@ -878,8 +899,12 @@ export function createApp(env = {}) {
       if (st.mode === 'seal') {
         busy = true;
         if (!st.sealToast && now > st.sealT - 400) { st.sealToast = true; if ([0, 1, 2, 3, 4].some((b) => binPct(b) < 100)) toast('Remaining bin space filled with zeros from the reserve.'); }
-        if (now > st.sealT + 1600) { st.mode = 'reward'; st.rewardT = now; st.sealToast = false; sfx('win'); }
+        if (now > st.sealT + 1600) { st.mode = 'grateful'; st.gratT = now; st.sealToast = false; sfx('hymn'); }
       }
+    }
+    if (st.mode === 'grateful') {
+      if (now - st.gratT >= LORE.gratitudeSeconds * 1000) endGratitude();
+      else if (((now - st.gratT) / 1000 | 0) !== st.gratShown) busy = true;
     }
     if (st.mode === 'reward') {
       const t = (now - st.rewardT) / 1000;
@@ -922,6 +947,7 @@ export function createApp(env = {}) {
       return true;
     }
     if (st.mode === 'seal') return true;
+    if (st.mode === 'grateful') { if (type === 'down') { const b = hitButton(x, y); if (b) { sfx('click2'); b.act(); } } return true; }
     if (st.overlay) {
       if (type === 'down') {
         const b = hitButton(x, y);
@@ -988,6 +1014,7 @@ export function createApp(env = {}) {
       return false;
     }
     if (st.mode === 'seal') return true;
+    if (st.mode === 'grateful') { if (code === 'Escape' || code === 'Enter' || code === 'Space') { endGratitude(); return true; } return true; }
     if (st.overlay) {
       if (code === 'Escape' || code === 'Enter' || code === 'KeyH') { st.overlay = null; return true; }
       return true;
@@ -1016,7 +1043,7 @@ export function createApp(env = {}) {
       if (!on) { st.keys.clear(); st.space = false; st.shift = false; ptr.down = false; ptr.mode = null; }
       st.dirty = true;
     },
-    destroy() { try { if (st.file && st.mode !== 'title') persist(); } catch (e) { /* */ } st.flyers = []; },
+    destroy() { if (st.mode === 'grateful') sfx('hymnStop'); try { if (st.file && st.mode !== 'title') persist(); } catch (e) { /* */ } st.flyers = []; },
     // for tests
     _debug: { st, ptr, drop, setSel, clearSel, begin, nextFile, restartFile, filePct, binPct, get L() { return L; }, COLS, ROWS },
   };

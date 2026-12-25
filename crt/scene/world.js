@@ -9,6 +9,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import * as TX from "./textures.js";
 import { createScreenMaterial } from "./screen.js";
+import { LORE } from "../lore.js";
 import { pilePose } from "./props.js";
 
 // ---------------------------------------------------------------------------
@@ -121,7 +122,7 @@ function hdr(color, k) {
  * @param {object} opts { mobile, reduced, uiTexture }
  * @returns {{ root: THREE.Group, refs: object, dispose(): void }}
  */
-export function buildWorld(cfg, { mobile = false, reduced = false, uiTexture }) {
+export function buildWorld(cfg, { mobile = false, reduced = false, uiTexture, visit = 0 }) {
   const C = cfg.colors;
   const root = new THREE.Group();
   root.name = "crt-room";
@@ -290,6 +291,33 @@ export function buildWorld(cfg, { mobile = false, reduced = false, uiTexture }) 
     poster.receiveShadow = true;
     poster.name = "poster";
     root.add(poster);
+  }
+
+  // portraits: the founder (a little different each visit) and an empty frame
+  refs.portraits = [];
+  {
+    const PR = R.portraits || {};
+    const hang = (id, spec, map) => {
+      if (!spec) return;
+      const [x, y] = spec.pos;
+      const z = R.wallZ + 0.012;
+      const pmat = track(new THREE.MeshStandardMaterial({ map: track(map), roughness: 0.62 }));
+      const pic = new THREE.Mesh(track(new THREE.PlaneGeometry(spec.w, spec.h)), pmat);
+      pic.position.set(x, y, z + 0.004);
+      pic.receiveShadow = true;
+      pic.name = "portrait:" + id;
+      pic.userData.prop = "portrait:" + id;
+      root.add(pic);
+      const t = 0.016, d = 0.022;
+      const fc = "#3b2614";
+      batch.add("wood", new THREE.BoxGeometry(spec.w + t * 2, t, d), mat(x, y + spec.h / 2 + t / 2, z), fc);
+      batch.add("wood", new THREE.BoxGeometry(spec.w + t * 2, t, d), mat(x, y - spec.h / 2 - t / 2, z), fc);
+      batch.add("wood", new THREE.BoxGeometry(t, spec.h, d), mat(x - spec.w / 2 - t / 2, y, z), fc);
+      batch.add("wood", new THREE.BoxGeometry(t, spec.h, d), mat(x + spec.w / 2 + t / 2, y, z), fc);
+      refs.portraits.push({ id: "portrait:" + id, mesh: pic });
+    };
+    hang("dorr", PR.dorr, TX.dorrPortraitTexture(visit, LORE.founderPlaque));
+    hang("milchick", PR.milchick, TX.emptyFrameTexture(LORE.managerPlaque));
   }
 
   // desk

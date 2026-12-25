@@ -3,6 +3,7 @@
 // it runs in Node tests. scene.js owns picking and calls in here.
 
 import * as THREE from "three";
+import { LORE } from "../lore.js";
 import { easeInOutCubic } from "./camera.js";
 
 const clamp01 = (t) => Math.min(1, Math.max(0, t));
@@ -56,6 +57,8 @@ export function createProps(cfg, refs, { reduced = false, call = () => {}, scene
   const hoverColor = new THREE.Color(H.emissive);
   const labels = { lamp: "Lamp", degauss: "Degauss", mug: "Mug", blinds: "Blinds" };
   for (const d of refs.floppies) labels[`floppy:${d.id}`] = d.label;
+  labels["portrait:dorr"] = LORE.founder + ", " + LORE.founderTitle;
+  labels["portrait:milchick"] = LORE.manager + ". Portrait pending.";
 
   let shadowsDirty = false;
   let power = false;
@@ -68,6 +71,7 @@ export function createProps(cfg, refs, { reduced = false, call = () => {}, scene
     blinds: [refs.blinds.mesh.material],
   };
   for (const d of refs.floppies) glowMats[`floppy:${d.id}`] = [d.mesh.material];
+  for (const p of refs.portraits || []) glowMats[p.id] = [p.mesh.material];
   const glow = Object.fromEntries(Object.keys(glowMats).map((k) => [k, 0]));
   for (const mats of Object.values(glowMats)) for (const m of mats) m.emissive.copy(hoverColor);
   let hovered = null;
