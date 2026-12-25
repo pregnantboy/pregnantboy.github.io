@@ -10,7 +10,7 @@ const coarse = matchMedia("(pointer: coarse)").matches;
 const mobile = coarse || Math.min(innerWidth, innerHeight) < 600;
 const BOOTED_KEY = "pboy:booted";
 
-let os = null, scene = null, powered = false, lastButton = 0;
+let os = null, scene = null, powered = false, lastButton = 0, lastPointerSprite = null;
 
 /* ---------- Plain version ---------- */
 function showPlain(focus = true) {
@@ -136,6 +136,7 @@ async function start() {
     audio,
     hooks: {
       dirty: () => scene && scene.uiDirty(),
+      cursor: (p) => { lastPointerSprite = p; if (scene) scene.pointerSprite(p); },
       navigate: onNavigate,
       loadText: (src) => fetch(src, { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); }),
       openUrl: (url) => {
@@ -210,6 +211,7 @@ async function start() {
       },
     },
   });
+  if (lastPointerSprite) scene.pointerSprite(lastPointerSprite);
 
   // Remember which mouse button went down, for right-click menus on the screen.
   $("stage").addEventListener("pointerdown", (e) => { lastButton = e.button; }, true);

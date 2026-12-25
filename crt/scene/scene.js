@@ -153,12 +153,16 @@ export const CONFIG = {
     raster: 0.94, // lit raster size as a fraction of the glass (black border)
     corner: 0.12, // tube corner radius (glass height = 2)
     glassCorner: 0.06,
-    scan: 0.22,
-    mask: 0.12,
+    scan: 0.14, // lighter, so 1 px text strokes keep their weight
+    mask: 0.06,
     ca: 0.0016,
     vignette: 0.35,
-    brightness: 1.1,
-    flicker: 0.012,
+    // Screen white is kept under the bloom threshold, so a white window never blooms
+    // over its own text. Peak (with scanline and grille boost) stays below cap.
+    brightness: 0.8,
+    cap: 0.92, // hard ceiling for the picture (the power-on flash may go over)
+    abl: 0.2, // automatic brightness limiter: dims as more of the screen is lit
+    flicker: 0.006,
     rollBar: 0.025,
     base: "#151917", // unlit phosphor
     reflColor: "#9fb4e6",
@@ -183,12 +187,12 @@ export const CONFIG = {
     windowPos: [0.95, 1.55, -1.7],
     windowTarget: [0.25, 0, 0],
     cityGlow: 0.55,
-    screenGlow: 7, // RectAreaLight nits at full white
+    screenGlow: 5, // RectAreaLight nits at full white
     screenGlowMin: 0.05, // glow while on, even on a black screen
     glowSampleHz: 4,
   },
 
-  bloom: { strength: 0.45, radius: 0.5, threshold: 0.85 },
+  bloom: { strength: 0.35, radius: 0.5, threshold: 1.0 }, // only HDR (bulb, power-on flash) blooms
 
   perf: {
     pixelRatioDesktop: 2,
@@ -405,6 +409,7 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
     beam = beamAt(power.on, power.t, reduced);
     SU.uBeam.value.set(beam.bx, beam.by, beam.flash, beam.glow);
     SU.uBright.value = beam.bright;
+    SU.uLum.value = ablLum;
     SU.uTime.value = elapsed;
     SU.uDegauss.value = props.degaussLevel;
     const L = CONFIG.leds;
@@ -425,6 +430,8 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
   const glowColor = new THREE.Color(1, 1, 1);
   const glowTarget = new THREE.Color(1, 1, 1);
   let glowIntensity = 0;
+  let ablLum = 0; // smoothed screen luminance for the brightness limiter
+  let cursorTex = null;
   function sampleUi() {
     try {
       glowCtx.drawImage(uiCanvas, 0, 0, glowCanvas.width, glowCanvas.height);
@@ -460,6 +467,7 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
       ? Lc.screenGlow * ((Lc.screenGlowMin + uiLum) * beam.bright + beam.flash * 0.5 + beam.glow * 0.02)
       : 0;
     const s = 1 - Math.exp(-dt * 12);
+    ablLum += (uiLum - ablLum) * (1 - Math.exp(-dt * 6));
     glowIntensity += (target - glowIntensity) * s;
     glowColor.lerp(glowTarget, s);
     const light = refs.lights.screenLight;
@@ -836,6 +844,20 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
     degauss() {
       props.degauss();
     },
+    /** OS pointer sprite: { canvas, x, y, w, h, changed } in canvas px, or null to hide. */
+    pointerSprite(p) {
+      if (!p) { SU.uCurRect.value.z = 0; return; }
+      if (!cursorTex || cursorTex.image !== p.canvas) {
+        cursorTex?.dispose();
+        cursorTex = new THREE.CanvasTexture(p.canvas);
+        cursorTex.colorSpace = THREE.SRGBColorSpace;
+        cursorTex.generateMipmaps = false;
+        cursorTex.minFilter = THREE.LinearFilter;
+        cursorTex.magFilter = THREE.LinearFilter;
+        SU.uCur.value = cursorTex;
+      } else if (p.changed) cursorTex.needsUpdate = true;
+      SU.uCurRect.value.set(p.x, p.y, p.w, p.h);
+    },
     uiDirty() {
       uiNeedsUpload = true;
       uiChangedSinceSample = true;
@@ -876,6 +898,7 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
       canvas.removeEventListener("webglcontextlost", onContextLost);
       world.dispose();
       uiTexture.dispose();
+      cursorTex?.dispose();
       envTex.dispose();
       pmrem.dispose();
       bloom?.dispose();

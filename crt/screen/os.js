@@ -153,6 +153,9 @@ export class ScreenOS {
     this.LINKS = data.LINKS || {};
     this.PROJECTS = data.PROJECTS || [];
     this.NOVEL = data.NOVEL || null;
+    this.cursorSprite = hooks && typeof hooks.cursor === 'function' ? makeCanvas(64, 64, canvas) : null;
+    this.cursorKey = null;
+    this.cursorState = null;
     this.novel = { state: 'idle', text: '', lines: null, cols: 0 };
     this.audio = audio;
     this.hooks = hooks || {};
@@ -346,11 +349,13 @@ export class ScreenOS {
       this.tip = null;
       if (this.drag) this.drag = null;
       this.cursorDirty = true;
+      if (this.cursorSprite) this._syncCursor();
       return;
     }
     const lx = (x - this.m) / this.k, ly = (y - this.m) / this.k;
     this.mouse.x = lx; this.mouse.y = ly; this.mouse.visible = true;
     this.cursorDirty = true;
+    if (this.cursorSprite) this._syncCursor(); // move the sprite now, not on the next frame
 
     if (this.saver) {
       if (type === 'down') { this._endSaver(); this.swallowUp = true; }
@@ -521,12 +526,40 @@ export class ScreenOS {
       }
     }
     if (fast) for (const L of fast) L.paint();
-    if (this.fullComposite || fast || this.cursorDirty) {
+    if (this.fullComposite || fast || (this.cursorDirty && !this.cursorSprite)) {
       const rect = this._composite(this.fullComposite ? null : fast ? fast.map((L) => L.r) : []);
       this.fullComposite = false;
-      this.cursorDirty = false;
       this._h('dirty', rect);
     }
+    if (this.cursorSprite) this._syncCursor(); // cheap when nothing moved
+    this.cursorDirty = false;
+  }
+
+  // With a cursor hook the pointer is a small sprite the screen shader draws on top of the
+  // picture (after scanlines and grille), so it stays solid and moving it uploads nothing big.
+  _syncCursor() {
+    const kind = this._cursorKind();
+    const cp = Math.max(1, Math.round(this.k * 1.3));
+    const key = kind ? kind + ':' + cp : '';
+    let changed = false;
+    if (key !== this.cursorKey) {
+      this.cursorKey = key;
+      changed = true;
+      if (kind) {
+        const S = 32 * cp, cv = this.cursorSprite;
+        if (cv.width !== S) { cv.width = S; cv.height = S; }
+        const cx = cv.getContext('2d');
+        cx.setTransform(1, 0, 0, 1, 0, 0);
+        cx.clearRect(0, 0, S, S);
+        this._drawCursor(cx, { x: 8 * cp, y: 9 * cp });
+      }
+    }
+    const x = kind ? Math.round(this.mouse.x * this.k + this.m) - 8 * cp : 0;
+    const y = kind ? Math.round(this.mouse.y * this.k + this.m) - 9 * cp : 0;
+    const st = this.cursorState;
+    if (!changed && st && st.x === x && st.y === y) return;
+    this.cursorState = { x, y };
+    this._h('cursor', kind ? { canvas: this.cursorSprite, x, y, w: 32 * cp, h: 32 * cp, changed } : null);
   }
 
   // --------------------------------------------------------------- helpers
@@ -1049,14 +1082,14 @@ export class ScreenOS {
     };
     if (!regions) c.drawImage(this.sceneCanvas, 0, 0);
     else { for (const r of regions) add(r); add(this.lastCursorBox); }
-    const box = this._drawCursor(c);
+    const box = this.cursorSprite ? null : this._drawCursor(c);
     this.lastCursorBox = box;
     if (!regions) return null;
     if (box) add(box);
     return union ? { x: union.x, y: union.y, w: union.x1 - union.x, h: union.y1 - union.y } : null;
   }
 
-  _drawCursor(c) {
+  _cursorKind() {
     if (!this.mouse.visible || this.saver) return null;
     const ph = this._phase;
     if (ph === 'off' || ph === 'safe') return null;
@@ -1071,9 +1104,15 @@ export class ScreenOS {
     } else if (this.now < this.busyUntil) kind = 'busy';
     else if (this.hoverHit && this.hoverHit.cursor === 'hand') kind = 'hand';
     else if (this.hoverHit && this.hoverHit.cursor === 'size') kind = 'size';
-    if (kind === 'none') return null;
+    return kind === 'none' ? null : kind;
+  }
+
+  // at: draw with the hotspot here instead of at the mouse (for the sprite)
+  _drawCursor(c, at) {
+    const kind = this._cursorKind();
+    if (!kind) return null;
     const cp = Math.max(1, Math.round(this.k * 1.3));
-    const mx = Math.round(this.mouse.x * this.k + this.m), my = Math.round(this.mouse.y * this.k + this.m);
+    const mx = at ? at.x : Math.round(this.mouse.x * this.k + this.m), my = at ? at.y : Math.round(this.mouse.y * this.k + this.m);
     const draw = (rows, ox, oy, s) => {
       for (let r = 0; r < rows.length; r++) {
         const row = rows[r];

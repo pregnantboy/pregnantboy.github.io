@@ -133,6 +133,11 @@ uniform float uGlassCorner; // corner radius of the glass itself
 uniform vec4 uBeam;         // x,y half extents; z flash; w line/dot glow
 uniform float uBright;      // content brightness (0 = off)
 uniform float uGain;        // overall phosphor gain
+uniform float uCap;         // ceiling for the picture, kept under the bloom threshold
+uniform float uAbl;         // brightness limiter strength
+uniform float uLum;         // how much of the screen is lit (0..1, smoothed)
+uniform sampler2D uCur;     // pointer sprite, drawn over the picture after scanlines and grille
+uniform vec4 uCurRect;      // sprite top-left and size in canvas px (z = 0: hidden)
 uniform float uScan;        // scanline depth
 uniform float uMask;        // aperture grille depth
 uniform float uCA;          // chromatic aberration
@@ -233,7 +238,19 @@ void main() {
   float open = openX * openY;
   float halo = exp(-abs(cc.y) / (bsy * 5.0 + 0.01)) * exp(-pow(max(abs(cc.x) - uBeam.x, 0.0) / (bsx * 3.0 + 0.02), 2.0));
 
-  vec3 raster = (col * uBright * uGain + vec3(uBeam.z)) * open;
+  // the pointer sits on top of the scanlines and grille, so it stays solid and crisp
+  if (uCurRect.z > 0.0) {
+    vec2 cp = vec2(suv.x * uRes.x, (1.0 - suv.y) * uRes.y);
+    vec2 t = (cp - uCurRect.xy) / uCurRect.zw;
+    if (t.x >= 0.0 && t.y >= 0.0 && t.x <= 1.0 && t.y <= 1.0) {
+      vec4 cs = texture2D(uCur, vec2(t.x, 1.0 - t.y));
+      col = mix(col, cs.rgb, cs.a);
+    }
+  }
+
+  // brightness: limiter for mostly-white pictures, then a hard ceiling under the bloom threshold
+  vec3 lit = min(col * uBright * uGain * (1.0 - uAbl * uLum), vec3(uCap * max(1.0, uBright)));
+  vec3 raster = (lit + vec3(uBeam.z)) * open;
   raster *= edge;
   raster += vec3(0.85, 0.92, 1.0) * uBeam.w * (open + 0.3 * halo);
 
@@ -277,6 +294,12 @@ void main() {
 }
 `;
 
+function blankTexture() {
+  const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
+  t.needsUpdate = true;
+  return t;
+}
+
 /** Build the glass ShaderMaterial. cfg = CONFIG.screen. */
 export function createScreenMaterial(uiTexture, cfg, { glassW, glassH, reduced }) {
   const base = new THREE.Color(cfg.base);
@@ -293,6 +316,11 @@ export function createScreenMaterial(uiTexture, cfg, { glassW, glassH, reduced }
       uBeam: { value: new THREE.Vector4(0, 0, 0, 0) },
       uBright: { value: 0 },
       uGain: { value: cfg.brightness },
+      uCap: { value: cfg.cap ?? 0.92 },
+      uAbl: { value: cfg.abl ?? 0 },
+      uLum: { value: 0 },
+      uCur: { value: blankTexture() },
+      uCurRect: { value: new THREE.Vector4(0, 0, 0, 0) },
       uScan: { value: cfg.scan },
       uMask: { value: cfg.mask },
       uCA: { value: cfg.ca },
