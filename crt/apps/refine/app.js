@@ -1,9 +1,10 @@
-// Number Hygiene: Chen Corp's quarterly number refinement program, for the pboy91 desktop.
+// Microdata Cleaning: Chen Corp's quarterly number refinement program, for the pboy91 desktop.
 // A field of digits. Most of them are fine. Some of them are not. Box the ones that are
 // not fine and put them in a bin. Fill every bin to close the file.
 // Everything is drawn in code. No assets, no libraries.
 
-export const META = { id: 'refine', title: 'Number Hygiene', route: '/apps/refine' };
+export const META = { id: 'microdata', title: 'Microdata Cleaning', route: '/apps/microdata' };
+// The save key keeps its old name so progress from before the rename carries over.
 
 const SAVE_KEY = 'pboy91:refine:v1';
 const COLS = 56, ROWS = 34, N = COLS * ROWS;
@@ -407,9 +408,9 @@ export function createApp(env = {}) {
     const lw = drawLogo(ctx, pad, (h - lh) / 2, lh);
     const tx = pad + lw + Math.round(8 * u);
     txt(ctx, 'CHEN CORP', tx, h * 0.36, 17 * u, C.hi, 'left', LOGO_FONT);
-    txt(ctx, 'NUMBER HYGIENE', tx, h * 0.68, 15 * u, C.dim);
+    txt(ctx, 'MICRODATA CLEANING', tx, h * 0.68, 15 * u, C.dim);
     ctx.font = Math.round(17 * u) + 'px ' + LOGO_FONT;
-    const nameW = Math.max(ctx.measureText('CHEN CORP').width, (ctx.font = Math.round(15 * u) + 'px ' + FONT, ctx.measureText('NUMBER HYGIENE').width));
+    const nameW = Math.max(ctx.measureText('CHEN CORP').width, (ctx.font = Math.round(15 * u) + 'px ' + FONT, ctx.measureText('MICRODATA CLEANING').width));
     // the file bar, filled to the completion percentage
     const bx = Math.round(tx + nameW + 16 * u), by = Math.round(h * 0.18), bw = Math.round(w - bx - pad), bh = Math.round(h * 0.64);
     const t = Math.max(2, Math.round(1.5 * u));
@@ -725,7 +726,7 @@ export function createApp(env = {}) {
     const lw = Math.round(lh * 0.7);
     drawLogo(ctx, w / 2 - lw / 2, cy - lh, lh);
     txt(ctx, 'CHEN CORP', w / 2, cy + 26 * u, 34 * u, C.hi, 'center', LOGO_FONT);
-    txt(ctx, 'NUMBER HYGIENE  v1.0', w / 2, cy + 58 * u, 24 * u, C.digit, 'center');
+    txt(ctx, 'MICRODATA CLEANING  v1.0', w / 2, cy + 58 * u, 24 * u, C.digit, 'center');
     txt(ctx, 'Quarterly Number Refinement', w / 2, cy + 82 * u, 19 * u, C.dim, 'center');
     const pct = filePct();
     const line = pct > 0 ? 'Resuming file: ' + fileName(st.file.idx) + ' (' + pct + '%)' : 'Today\'s file: ' + fileName(st.file.idx);

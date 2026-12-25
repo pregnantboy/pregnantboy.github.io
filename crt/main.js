@@ -176,7 +176,7 @@ async function start() {
   try {
     const refine = await import("./apps/refine/app.js");
     if (os.registerApp) os.registerApp({ id: refine.META.id, title: refine.META.title, route: refine.META.route, icon: refine.drawIcon, desktopIcon: true, factory: refine.createApp });
-  } catch (err) { console.warn("Number Hygiene not loaded:", err); }
+  } catch (err) { console.warn("Microdata Cleaning not loaded:", err); }
 
   const { createScene } = await import("./scene/scene.js");
   scene = await createScene({
