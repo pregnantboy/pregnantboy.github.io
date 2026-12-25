@@ -2,81 +2,104 @@
 <html lang="en">
 
 <head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="google-site-verification" content="rotiQ8PwMPu1l2Voe_nPCYohAtWeqHvEgAbW-mLuGzQ" />
+  <title>Ian</title>
+  <meta name="description" content="Ian makes software. Some of it has users.">
+  <meta name="theme-color" content="#06070b">
+  <meta property="og:title" content="Ian">
+  <meta property="og:description" content="Ian makes software. Some of it has users.">
   <link rel="apple-touch-icon" sizes="180x180" href="/img/apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="96x96" href="/img/favicon-96x96.png">
   <link rel="icon" type="image/png" sizes="32x32" href="/img/favicon-32x32.png">
   <link rel="icon" type="image/png" sizes="16x16" href="/img/favicon-16x16.png">
-  <meta name="google-site-verification" content="rotiQ8PwMPu1l2Voe_nPCYohAtWeqHvEgAbW-mLuGzQ" />
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-  <meta name="description" content="">
-  <meta name="author" content="">
-  <meta name="theme-color" content="#000000">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="mobile-web-app-capable" content="yes">
-  <title>ian</title>
-  <link href="/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-  <link href="/vendor/animate/animate.css" rel="stylesheet">
-  <link href="/vendor/font-awesome/css/fontawesome-all.min.css" rel="stylesheet">
-  <link href="/css/main.css" rel="stylesheet">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&family=VT323&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+  <link href="/crt/style.css" rel="stylesheet">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
+    }
+  }
+  </script>
 </head>
 
-<body>
-  <div class="terminal-container col-12 overflow-x-hidden">
-    <terminal></terminal>
-  </div>
-  <div id="window">
-    <div class="window-header text-center" ondblclick="toggleWindow()">
-      <span style="width: 100%">
-        <div id="history" class="btn-group btn-group-toggle">
-          <button id="back" class="btn" onclick="goBack()">
-            <i class="far fa-angle-left"></i>
-          </button>
-          <button id="forward" class="btn" style="border-left: none" onclick="goForward()">
-            <i class="far fa-angle-right"></i>
-          </button>
-        </div>
+<body class="loading">
+  <a class="skip" href="#plain">Skip to the plain version</a>
 
-        <span id="traffic-lights">
-          <span class="fa-stack fa-1x float-right window-header-buttons" onclick="closeWindow()">
-            <i class="fas fa-circle fa-stack-1x red-light"></i>
-            <i class="fa-inverse fas fa-times fa-stack-halfx"></i>
-          </span>
-          <span class="fa-stack fa-1x float-right window-header-buttons" onclick="expandWindow()">
-            <i class="fas fa-circle fa-stack-1x green-light"></i>
-            <i class="fa-inverse fas fa-plus fa-stack-halfx"></i>
-          </span>
-          <span class="fa-stack fa-1x float-right window-header-buttons" onclick="shrinkWindow()">
-            <i class="fas fa-circle fa-stack-1x yellow-light"></i>
-            <i class="fa-inverse fas fa-minus fa-stack-halfx"></i>
-          </span>
-        </span>
-        <button class="open-external-btn btn" onclick="openExternal()">
-          <i class="fal fa-external-link"></i>
-        </button>
-        <span id="window-title">
-          <img id="window-title-icon" src="/img/folder.svg"><span>Portfolio</span>
-        </span>
-      </span>
+  <!-- The 3D room. The scene module puts its canvas in here. -->
+  <div id="stage" aria-hidden="true"></div>
+
+  <!-- Overlay controls on top of the 3D view -->
+  <div id="hud" aria-hidden="true">
+    <div class="hud-top">
+      <span class="mark">pboy</span>
+      <div class="hud-actions">
+        <button id="sound" type="button" class="hud-btn" aria-pressed="true">Sound on</button>
+        <a href="#plain" id="plain-link" class="hud-btn">Plain version</a>
+      </div>
     </div>
-    <div class="window-body">
-    </div>
+    <div id="hint" class="hint">Press the power button</div>
+    <button id="back" type="button" class="hud-btn back">Step back</button>
   </div>
 
-  <!-- vendors -->
-	<script src="/js/google-analytics.js"></script>
-  <script src="/vendor/jquery/jquery.min.js"></script>
-  <script src="/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
-  <script src="/vendor/typed.js/typed.min.js"></script>
-  <script src="/vendor/async/async.min.js"></script>
-  <script src="/vendor/json2html/json2html.js"></script>
-  <script src="/vendor/json2html/jquery.json2html.js"></script>
-  <!-- user scripts -->
-  <script src="/js/cookies.js"></script>
-  <script src="/js/terminal.js"></script>
-  <script src="/js/window.js"></script>
-  <script src="/js/index.js"></script>
-  <script src="/portfolio/portfolio.js"></script>
+  <div id="tip" class="tip" aria-hidden="true"></div>
+
+  <div id="loader" class="loader" aria-hidden="true">
+    <div class="loader-line">warming up the tubes<span class="dots"></span></div>
+  </div>
+
+  <!-- Phones: typing into the on-screen terminal goes through this input -->
+  <input id="kbd" class="kbd" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-hidden="true" tabindex="-1">
+
+  <!-- The plain version: what screen readers, search engines, no-WebGL browsers and anyone who prefers it get -->
+  <main id="plain" class="plain" tabindex="-1">
+    <div class="plain-inner">
+      <header class="plain-head">
+        <h1>Ian</h1>
+        <p class="lead">Makes software.</p>
+        <p>Some of it has users. I am most of them. Interests include starting things.</p>
+        <p>There was a resume. It is missing.</p>
+        <p class="plain-links">
+          <a href="https://github.com/pregnantboy">GitHub</a>
+          <a href="https://www.linkedin.com/in/chenweiian/">LinkedIn</a>
+        </p>
+      </header>
+
+      <section aria-labelledby="new-h">
+        <h2 id="new-h">New</h2>
+        <ul class="plist">
+          <li><img class="pi" src="/crt/icons/kat.png" width="32" height="32" alt=""><a href="https://kat.pboy.dev">Kat</a><span>Quit apps and free up ports from the macOS menu bar.</span></li>
+          <li><img class="pi" src="/crt/icons/lololofi.png" width="32" height="32" alt=""><a href="https://lololo.fi">Lololofi</a><span>A lofi pomodoro timer to keep you company while you work.</span></li>
+          <li><img class="pi" src="/crt/icons/splitdong.png" width="32" height="32" alt=""><a href="https://splitdong.vercel.app">Splitdong</a><span>Splitwise as a Telegram Mini App. Split the bill without leaving the group chat.</span></li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="arc-h">
+        <h2 id="arc-h">Archive</h2>
+        <ul class="plist">
+          <li><img class="pi" src="/crt/icons/pepo.png" width="32" height="32" alt=""><a href="/portfolio/pepo/">Pepo</a><span>A shower water tracker.</span></li>
+          <li><img class="pi" src="/crt/icons/fickle.png" width="32" height="32" alt=""><a href="/portfolio/fickle/">Fickle</a><span>Ask your friends, then decide.</span></li>
+          <li><img class="pi" src="/crt/icons/vault.png" width="32" height="32" alt=""><a href="/portfolio/vault/">Vault</a><span>A password manager for teams.</span></li>
+          <li><img class="pi" src="/crt/icons/aed.png" width="32" height="32" alt=""><a href="/portfolio/aed/">AED</a><span>A crowdsourced map of AEDs.</span></li>
+          <li><img class="pi" src="/crt/icons/bigtube.png" width="32" height="32" alt=""><a href="/portfolio/bigtube/">Bigtube</a><span>A YouTube browser extension.</span></li>
+          <li><img class="pi" src="/crt/icons/dmgify.png" width="32" height="32" alt=""><a href="/portfolio/dmgify/">DMGify</a><span>Make custom .dmg installers.</span></li>
+          <li><img class="pi" src="/crt/icons/minecraft.png" width="32" height="32" alt=""><a href="/portfolio/minecraft/">Minecraft AI</a><span>Minecraft bots that build with fuzzy logic.</span></li>
+          <li><img class="pi" src="/crt/icons/interweb.png" width="32" height="32" alt=""><a href="/portfolio/interweb/">Interweb</a><span>An early web experiment.</span></li>
+        </ul>
+      </section>
+
+      <p class="plain-foot"><button id="to-3d" type="button" class="linkish">Back to the computer</button></p>
+    </div>
+  </main>
+
+  <script src="/js/google-analytics.js"></script>
+  <script type="module" src="/crt/main.js"></script>
 </body>
 
 </html>
