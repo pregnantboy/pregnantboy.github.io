@@ -1,5 +1,6 @@
 // Wires the 3D room, the on-screen OS, sound, routes and the plain version.
 import { OWNER, LINKS, PROJECTS, NOVEL } from "./data.js";
+import { openInNewTab } from "./open.js";
 import { audio } from "./audio.js";
 
 const body = document.body;
@@ -122,6 +123,25 @@ addEventListener("keyup", (e) => {
 // Phones: the hidden input collects typed text for the on-screen DOS prompt.
 kbd.addEventListener("input", () => { if (kbd.value) { os.text(kbd.value); audio.key(); kbd.value = ""; } });
 
+/* ---------- Blocked pop-ups ---------- */
+// A plain link the visitor can click themselves. Clicking a real link always counts as their own action.
+function showBlockedLink(url) {
+  let box = $("blocked");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "blocked";
+    box.className = "blocked";
+    box.setAttribute("role", "status");
+    box.innerHTML = '<span>Your browser blocked the new tab.</span> <a target="_blank" rel="noopener"></a> <button type="button" class="linkish" aria-label="Close">Close</button>';
+    box.querySelector("button").addEventListener("click", () => box.remove());
+    box.querySelector("a").addEventListener("click", () => setTimeout(() => box.remove(), 0));
+    document.body.appendChild(box);
+  }
+  const a = box.querySelector("a");
+  a.href = url;
+  a.textContent = "Open " + String(url).replace(/^https?:\/\//, "").replace(/\/$/, "");
+}
+
 /* ---------- Start ---------- */
 async function start() {
   if (location.hash === "#plain" || new URLSearchParams(location.search).has("plain")) showPlain(false);
@@ -140,8 +160,8 @@ async function start() {
       navigate: onNavigate,
       loadText: (src) => fetch(src, { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); }),
       openUrl: (url) => {
-        const w = window.open(url, "_blank", "noopener");
-        if (!w) location.href = url;
+        // one new tab, and this page stays put. If the browser blocks it, offer a real link instead.
+        if (!openInNewTab(url)) showBlockedLink(url);
       },
       led: (name, on) => scene && scene.setLed(name, on),
       wantKeyboard: (on) => {
