@@ -393,6 +393,7 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
 
   // ---- power, beam, LEDs ------------------------------------------------------
   const power = { on: false, t: 99 };
+  const chair = { level: 0, goal: 0, fadeIn: 5, fadeOut: 0.3 };
   props.setPower(false);
   let beam = beamAt(false, 99, reduced);
   let hddOn = false;
@@ -414,6 +415,19 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
     SU.uLum.value = ablLum;
     SU.uTime.value = elapsed;
     SU.uDegauss.value = props.degaussLevel;
+    // the chair reflection: eases in slowly, gone almost at once
+    if (chair.level !== chair.goal) {
+      const rate = chair.goal > chair.level ? dt / Math.max(0.01, chair.fadeIn) : dt / Math.max(0.01, chair.fadeOut);
+      chair.level = reduced ? chair.goal : THREE.MathUtils.clamp(chair.level + Math.sign(chair.goal - chair.level) * rate, Math.min(chair.level, chair.goal), Math.max(chair.level, chair.goal));
+    }
+    SU.uChair.value = chair.level;
+    if (chair.level > 0) {
+      // keep it a little left of and below where the glass centre reflects, so it stays in view from any seat
+      const gc = refs.glassCenter, c = camera.position;
+      const vx = c.x - gc.x, vy = c.y - gc.y, vz = c.z - gc.z, vl = Math.hypot(vx, vy, vz) || 1;
+      const rz = vz / vl, t = (CONFIG.screen.reflZ - gc.z) / Math.max(0.05, rz);
+      SU.uChairPos.value.set(gc.x - (vx / vl) * t - 0.32, gc.y - (vy / vl) * t - 0.2);
+    }
     const L = CONFIG.leds;
     for (const led of refs.leds.hdd) {
       const lit = (hddOn || props.reading) && power.on && Math.random() > 0.4;
@@ -837,6 +851,12 @@ export async function createScene({ container, uiCanvas, reduced = false, mobile
     /** Animate the 3D keycap for a KeyboardEvent.code (unknown codes press a letter key). */
     keyPress(code, down) {
       props.keyPress(code, down !== false);
+    },
+    /** The faint reflection with one extra chair (see crt/creepy.js). on: boolean. */
+    setChair(on, fadeIn = 5, fadeOut = 0.3) {
+      chair.goal = on ? 1 : 0;
+      chair.fadeIn = fadeIn;
+      chair.fadeOut = fadeOut;
     },
     /** OS cursor in canvas px: the desk mouse follows on its pad. */
     setCursor(x, y) {

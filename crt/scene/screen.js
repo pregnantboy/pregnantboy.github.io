@@ -153,6 +153,21 @@ uniform float uReflStrength;
 uniform vec3 uRimDir;       // direction of the desk lamp, for a warm rim sheen
 uniform vec3 uRimColor;
 uniform float uDegauss;     // 0..1 degauss wobble + colour swirl (props.js drives it)
+uniform float uChair;       // 0..1 faint reflection of a room with a chair in it (creepy.js decides when)
+uniform vec2 uChairPos;     // where that chair stands on the reflection plane (scene.js keeps it near the glass centre)
+
+// an office chair seen from behind, in metres on the reflection plane, y up. 1 inside, 0 outside.
+float sdBox2(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
+float chairMask(vec2 p) {
+  p /= 0.72; // a little smaller than life, as a curved glass shows it
+  float d = sdBox2(p - vec2(0.0, 0.36), vec2(0.17, 0.2), 0.07);       // backrest
+  d = min(d, sdBox2(p - vec2(0.0, 0.1), vec2(0.22, 0.035), 0.02));     // seat
+  d = min(d, sdBox2(p - vec2(0.0, -0.07), vec2(0.02, 0.15), 0.0));     // column
+  d = min(d, sdBox2(p - vec2(0.0, -0.23), vec2(0.24, 0.015), 0.01));   // base
+  d = min(d, sdBox2(p - vec2(-0.22, -0.26), vec2(0.03, 0.025), 0.02)); // wheels
+  d = min(d, sdBox2(p - vec2(0.22, -0.26), vec2(0.03, 0.025), 0.02));
+  return 1.0 - smoothstep(-0.01, 0.07, d);
+}
 
 varying vec2 vUv;
 varying vec3 vWorldPos;
@@ -280,10 +295,23 @@ void main() {
   }
   float rim = pow(clamp(dot(R, uRimDir), 0.0, 1.0), 6.0);
 
+  // the room behind the viewer, very faint, with a chair standing in it
+  float room = 0.0;
+  if (uChair > 0.001 && R.z > 0.05) {
+    float t = (uReflZ - vWorldPos.z) / R.z;
+    vec2 h = vWorldPos.xy + R.xy * t;
+    vec2 cp = h - uChairPos;
+    float m = chairMask(cp);
+    float edge = chairMask(cp + vec2(0.02, -0.01)) - m;   // lamp light catching one side
+    float haze = 0.55 + 0.45 * smoothstep(-0.9, 0.4, -length(cp - vec2(0.15, 0.4)));
+    room = uChair * (haze * (1.0 - 0.6 * m) + max(edge, 0.0) * 0.5);
+  }
+
   vec3 glass = uBase * (0.6 + 0.4 * vig)
              + uReflColor * refl * uReflStrength * (0.35 + fres)
              + uRimColor * rim * fres * 0.6
-             + vec3(0.6, 0.65, 0.75) * fres * 0.05;
+             + vec3(0.6, 0.65, 0.75) * fres * 0.05
+             + uRimColor * room * 0.028;
 
   // edge darkening where the glass meets the bezel
   float rimShade = smoothstep(0.0, 0.06, -gd);
@@ -336,6 +364,8 @@ export function createScreenMaterial(uiTexture, cfg, { glassW, glassH, reduced }
       uRimDir: { value: new THREE.Vector3(-1, 0.4, 0.2).normalize() },
       uRimColor: { value: new THREE.Color(cfg.rimColor) },
       uDegauss: { value: 0 },
+      uChair: { value: 0 },
+      uChairPos: { value: new THREE.Vector2(0, 0) },
     },
     vertexShader: screenVertexShader,
     fragmentShader: screenFragmentShader,

@@ -1,6 +1,7 @@
 // Wires the 3D room, the on-screen OS, sound, routes and the plain version.
 import { OWNER, LINKS, PROJECTS, NOVEL } from "./data.js";
 import { openInNewTab } from "./open.js";
+import { creepyConfig } from "./creepy.js";
 import { audio } from "./audio.js";
 
 const body = document.body;
@@ -150,10 +151,15 @@ async function start() {
   uiCanvas.width = 1024; uiCanvas.height = 768;
 
   const { ScreenOS } = await import("./screen/os.js");
+  const creepy = creepyConfig(location.search);
+  // anything the visitor does anywhere on the page counts as being here
+  for (const ev of ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"]) addEventListener(ev, () => os && os.noteActivity(), { passive: true, capture: true });
   os = new ScreenOS({
     canvas: uiCanvas,
     data: { OWNER, LINKS, PROJECTS, NOVEL },
     audio,
+    reduced,
+    creepy: creepy,
     hooks: {
       dirty: () => scene && scene.uiDirty(),
       cursor: (p) => { lastPointerSprite = p; if (scene) scene.pointerSprite(p); },
@@ -164,6 +170,7 @@ async function start() {
         if (!openInNewTab(url)) showBlockedLink(url);
       },
       led: (name, on) => scene && scene.setLed(name, on),
+      creep: (what, on) => { if (what === "chair" && scene) scene.setChair(on, creepy.chair.fadeIn, creepy.chair.fadeOut); },
       wantKeyboard: (on) => {
         if (!coarse) return;
         if (on) kbd.focus({ preventScroll: true }); else kbd.blur();

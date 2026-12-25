@@ -173,6 +173,15 @@ export const audio = {
       case "hymnStop":
         if (hymnBus) { hymnBus.gain.setTargetAtTime(0, t, 0.06); hymnBus = null; }
         break;
+      case "crow": {
+        // an original little crow in four syllables, quiet: cock, a, doodle, doo
+        const S = [[0, 0.11, 620, 760], [0.15, 0.1, 700, 820], [0.29, 0.16, 760, 980], [0.5, 0.62, 980, 560]];
+        for (const [o, d, f0, f1] of S) {
+          tone(t + o, "sawtooth", f0, f1, 0.01, 0.05, d, 2200);
+          tone(t + o, "square", f0 * 1.5, f1 * 1.5, 0.01, 0.015, d, 2600);
+        }
+        break;
+      }
       case "secret": [523, 659, 784, 1047].forEach((f, i) => tone(t + i * 0.07, "square", f, 0, 0.002, 0.08, 0.12, 3500)); break;
       case "win": [392, 523, 659, 784, 1047].forEach((f, i) => tone(t + i * 0.11, "square", f, 0, 0.004, 0.09, 0.28, 3000)); break;
       case "lose": [392, 330, 262, 196].forEach((f, i) => tone(t + i * 0.16, "triangle", f, 0, 0.004, 0.12, 0.35, 2000)); break;
