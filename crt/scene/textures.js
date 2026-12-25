@@ -700,19 +700,103 @@ export function dorrPortraitTexture(visit = 0, lines = ["ANSEL DORR"]) {
 }
 
 /** An empty frame: primed canvas, nothing painted on it yet. */
-export function emptyFrameTexture(lines = ["PORTRAIT PENDING"]) {
+/** The manager's frame: no portrait yet, so a solemn old oil still life of a plain lemon hangs there. */
+export function lemonStillLifeTexture(lines = ["PORTRAIT PENDING"]) {
   const W = 400, H = 540;
   const c = makeCanvas(W, H);
   const ctx = c.getContext("2d");
   const P = matteAndPlaque(ctx, W, H, lines);
-  ctx.fillStyle = "#e9e3d4";
-  ctx.fillRect(P.x, P.y, P.w, P.h);
   const r = rng(41);
-  ctx.fillStyle = "rgba(160, 150, 130, 0.08)";
-  for (let i = 0; i < 400; i++) ctx.fillRect(P.x + r() * P.w, P.y + r() * P.h, 2, 2);
-  // a paler patch where something used to hang, pinned label
-  ctx.strokeStyle = "rgba(120, 110, 90, 0.25)";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(P.x + P.w * 0.18, P.y + P.h * 0.14, P.w * 0.64, P.h * 0.72);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(P.x, P.y, P.w, P.h);
+  ctx.clip();
+  // dark umber ground, a little light from the upper left
+  const bg = ctx.createRadialGradient(P.x + P.w * 0.3, P.y + P.h * 0.3, 8, P.x + P.w * 0.5, P.y + P.h * 0.55, P.w * 1.05);
+  bg.addColorStop(0, "#4a3a22");
+  bg.addColorStop(0.55, "#241a10");
+  bg.addColorStop(1, "#0d0906");
+  ctx.fillStyle = bg;
+  ctx.fillRect(P.x, P.y, P.w, P.h);
+  // a stone ledge
+  const ly = P.y + P.h * 0.66;
+  const lg = ctx.createLinearGradient(0, ly, 0, P.y + P.h);
+  lg.addColorStop(0, "#5c4a30");
+  lg.addColorStop(0.08, "#3b2e1c");
+  lg.addColorStop(1, "#16100a");
+  ctx.fillStyle = lg;
+  ctx.fillRect(P.x, ly, P.w, P.y + P.h - ly);
+  ctx.fillStyle = "rgba(220, 190, 130, 0.18)";
+  ctx.fillRect(P.x, ly, P.w, 2);
+  // the lemon, lying on its side, slightly tilted
+  const cx = P.x + P.w * 0.5, cy = ly - P.h * 0.085, rx = P.w * 0.2, ry = P.h * 0.12;
+  // cast shadow to the lower right
+  ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+  ctx.beginPath();
+  ctx.ellipse(cx + rx * 0.35, ly + 6, rx * 1.15, ry * 0.32, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(-0.12);
+  const shape = () => {
+    ctx.beginPath();
+    ctx.moveTo(-rx * 1.08, 0);
+    ctx.bezierCurveTo(-rx * 0.95, -ry * 0.55, -rx * 0.75, -ry * 1.02, 0, -ry);
+    ctx.bezierCurveTo(rx * 0.75, -ry * 1.02, rx * 0.95, -ry * 0.55, rx * 1.1, -ry * 0.05);
+    ctx.lineTo(rx * 1.2, 0);
+    ctx.lineTo(rx * 1.1, ry * 0.08);
+    ctx.bezierCurveTo(rx * 0.95, ry * 0.6, rx * 0.7, ry * 1.0, 0, ry);
+    ctx.bezierCurveTo(-rx * 0.75, ry * 1.0, -rx * 0.95, ry * 0.55, -rx * 1.08, 0);
+    ctx.closePath();
+  };
+  shape();
+  const lem = ctx.createRadialGradient(-rx * 0.4, -ry * 0.45, 2, 0, 0, rx * 1.2);
+  lem.addColorStop(0, "#fff2a0");
+  lem.addColorStop(0.3, "#e8c63a");
+  lem.addColorStop(0.75, "#a87e14");
+  lem.addColorStop(1, "#4a3306");
+  ctx.fillStyle = lem;
+  ctx.fill();
+  // pitted peel
+  ctx.save();
+  shape();
+  ctx.clip();
+  for (let i = 0; i < 260; i++) {
+    const a = r() * Math.PI * 2, d = Math.sqrt(r());
+    ctx.fillStyle = r() < 0.5 ? "rgba(255, 240, 160, 0.16)" : "rgba(90, 60, 0, 0.18)";
+    ctx.fillRect(Math.cos(a) * d * rx, Math.sin(a) * d * ry, 2, 2);
+  }
+  ctx.fillStyle = "rgba(255, 252, 225, 0.55)";
+  ctx.beginPath();
+  ctx.ellipse(-rx * 0.42, -ry * 0.5, rx * 0.16, ry * 0.12, -0.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  // the stem end
+  ctx.fillStyle = "#4b5a1c";
+  ctx.beginPath();
+  ctx.ellipse(-rx * 1.06, 0, 4, 3, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  // brush marks and varnish crackle
+  for (let i = 0; i < 900; i++) {
+    ctx.fillStyle = `rgba(${r() < 0.5 ? "255, 230, 170" : "0, 0, 0"}, ${0.025 + r() * 0.04})`;
+    ctx.fillRect(P.x + r() * P.w, P.y + r() * P.h, 2 + r() * 6, 1 + r() * 2);
+  }
+  ctx.strokeStyle = "rgba(0, 0, 0, 0.1)";
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 60; i++) {
+    let x = P.x + r() * P.w, y = P.y + r() * P.h;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    for (let k = 0; k < 4; k++) { x += (r() - 0.5) * 22; y += (r() - 0.5) * 22; ctx.lineTo(x, y); }
+    ctx.stroke();
+  }
+  // darker edges, like old varnish
+  const vg = ctx.createRadialGradient(P.x + P.w / 2, P.y + P.h / 2, P.w * 0.3, P.x + P.w / 2, P.y + P.h / 2, P.w * 0.85);
+  vg.addColorStop(0, "rgba(0, 0, 0, 0)");
+  vg.addColorStop(1, "rgba(0, 0, 0, 0.55)");
+  ctx.fillStyle = vg;
+  ctx.fillRect(P.x, P.y, P.w, P.h);
+  ctx.restore();
   return texFrom(c);
 }

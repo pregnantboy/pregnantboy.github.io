@@ -1,6 +1,7 @@
 // Microdata Cleaning: the company's quarterly number refinement program, for the pboy desktop.
 import { COMPANY } from '../../data.js';
 import { LORE } from '../../lore.js';
+import { drawLemonMark, MARK_W, MARK_H } from '../../mark.js';
 // A field of digits. Most of them are fine. Some of them are not. Box the ones that are
 // not fine and put them in a bin. Fill every bin to close the file.
 // Everything is drawn in code. No assets, no libraries.
@@ -139,23 +140,8 @@ export function drawIcon(ctx, x, y, size) {
 
 // the company mark: a door in a frame, four panes in four phosphor shades, a knob.
 function drawLogo(ctx, x, y, h) {
-  const w = Math.round(h * 0.7), b = Math.max(2, Math.round(h * 0.08));
-  x = Math.round(x); y = Math.round(y); h = Math.round(h);
-  ctx.fillStyle = C.line; ctx.fillRect(x, y, w, h);
-  ctx.fillStyle = C.ink; ctx.fillRect(x + b, y + b, w - b * 2, h - b);
-  const m = b, iw = w - b * 2 - m * 2, ih = h - b - m * 2;
-  const g = Math.max(1, Math.round(b * 0.8));
-  const pw = Math.floor((iw - g) / 2), ph = Math.floor((ih - g) / 2);
-  const ix = x + b + m, iy = y + b + m;
-  const shades = ['#e8fcff', '#8fe6fb', '#3fb3cf', '#1f6f86'];
-  ctx.fillStyle = shades[0]; ctx.fillRect(ix, iy, pw, ph);
-  ctx.fillStyle = shades[1]; ctx.fillRect(ix + pw + g, iy, pw, ph);
-  ctx.fillStyle = shades[2]; ctx.fillRect(ix, iy + ph + g, pw, ph);
-  ctx.fillStyle = shades[3]; ctx.fillRect(ix + pw + g, iy + ph + g, pw, ph);
-  const k = Math.max(2, Math.round(h * 0.09));
-  ctx.fillStyle = C.ink; ctx.fillRect(ix + pw * 2 + g - k - 1, iy + ph + Math.round((g - k) / 2), k + 2, k + 2);
-  ctx.fillStyle = C.warn; ctx.fillRect(ix + pw * 2 + g - k, iy + ph + Math.round((g - k) / 2) + 1, k, k);
-  return w;
+  // the company mark: a pixel lemon
+  return drawLemonMark(ctx, Math.round(x), Math.round(y), Math.round(h));
 }
 
 // ------------------------------------------------------------------ app
@@ -725,7 +711,7 @@ export function createApp(env = {}) {
     const lh = Math.round(86 * u);
     const cy = h * 0.36;
     ctx.globalAlpha = k;
-    const lw = Math.round(lh * 0.7);
+    const lw = Math.round(lh * MARK_W / MARK_H);
     drawLogo(ctx, w / 2 - lw / 2, cy - lh, lh);
     txt(ctx, COMPANY.name.toUpperCase(), w / 2, cy + 26 * u, 34 * u, C.hi, 'center', LOGO_FONT);
     txt(ctx, 'MICRODATA CLEANING  v1.0', w / 2, cy + 58 * u, 24 * u, C.digit, 'center');

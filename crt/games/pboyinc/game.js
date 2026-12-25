@@ -9,7 +9,7 @@ import { FLOORS } from './maps.js';
 import { COMPANY } from '../../data.js';
 import { render, trace, EMPTY, WALL, DOOR, PUSH, EXIT } from './engine.js';
 
-export const META = { id: 'pboyinc', title: 'Escape from ' + COMPANY.name, route: '/games/pboyinc' };
+export const META = { id: 'pboyinc', title: 'Escape from ' + COMPANY.name, route: '/games/lemon' };
 export function drawIcon(ctx, x, y, size) { paintIcon(ctx, x, y, size); }
 
 const VH = 192, HUD_H = 48, FBH = VH + HUD_H, F = VH * 1.25;

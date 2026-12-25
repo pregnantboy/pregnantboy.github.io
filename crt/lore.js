@@ -31,7 +31,7 @@ export const LORE = {
 
   handbookName: "Handbook.txt",
   handbook: [
-    "PBOY INC. EMPLOYEE HANDBOOK",
+    "LEMON EMPLOYEE HANDBOOK",
     "Revision 9. Please do not keep older revisions.",
     "",
     "1. Arrive calm. Calm is provided at the door.",

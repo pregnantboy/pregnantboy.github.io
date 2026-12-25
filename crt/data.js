@@ -7,7 +7,7 @@ export const OWNER = {
 };
 
 // The fake company the OS, the game and Microdata Cleaning belong to. Change it here.
-export const COMPANY = { name: "Pboy Inc", short: "Pboy" };
+export const COMPANY = { name: "Lemon", short: "Lemon" };
 
 // A text file on the desktop. To swap the text, replace the file at src (keep the name or change both).
 export const NOVEL = { name: "novel_final_v9.txt", src: "/crt/files/novel_final_v9.txt" };

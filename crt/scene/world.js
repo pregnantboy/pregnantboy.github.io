@@ -293,7 +293,7 @@ export function buildWorld(cfg, { mobile = false, reduced = false, uiTexture, vi
     root.add(poster);
   }
 
-  // portraits: the founder (a little different each visit) and an empty frame
+  // portraits: the founder (a little different each visit) and the manager's frame, which holds a lemon for now
   refs.portraits = [];
   {
     const PR = R.portraits || {};
@@ -317,7 +317,7 @@ export function buildWorld(cfg, { mobile = false, reduced = false, uiTexture, vi
       refs.portraits.push({ id: "portrait:" + id, mesh: pic });
     };
     hang("dorr", PR.dorr, TX.dorrPortraitTexture(visit, LORE.founderPlaque));
-    hang("milchick", PR.milchick, TX.emptyFrameTexture(LORE.managerPlaque));
+    hang("milchick", PR.milchick, TX.lemonStillLifeTexture(LORE.managerPlaque));
   }
 
   // desk
