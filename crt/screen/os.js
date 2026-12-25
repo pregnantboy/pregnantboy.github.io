@@ -9,6 +9,7 @@
 import { createPaint, paintIcon } from './paint.js';
 import { COMPANY } from '../data.js';
 import { LORE } from '../lore.js';
+import { paintProjectIcon } from '../icons.js';
 
 const UI = '"Pixelify Sans", "Trebuchet MS", Verdana, sans-serif';
 const MONO = '"VT323", "Lucida Console", "Courier New", monospace';
@@ -847,6 +848,16 @@ export class ScreenOS {
       }
       this.iconCache.set(key, c);
       return c;
+    }
+    if (name.startsWith('proj:')) {
+      // project icons are pixel art: paint the 16 or 32 grid straight at the device size, no smoothing
+      c = makeCanvas(dev, dev, this.canvas);
+      const x = c.getContext('2d');
+      const n = size < 24 ? 16 : 32, ps = dev >= n ? Math.floor(dev / n) * n : dev, po = Math.floor((dev - ps) / 2);
+      if (paintProjectIcon(name.slice(5), (a, b, w, h, col) => { x.fillStyle = col; x.fillRect(a, b, w, h); }, po, po, ps, size < 24)) {
+        this.iconCache.set(key, c);
+        return c;
+      }
     }
     // paint at a 32 grid. Small sizes are painted big then smoothed down.
     const paintDev = size < 24 ? Math.max(dev, Math.round(32 * this.k)) : dev;

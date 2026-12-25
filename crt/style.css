@@ -89,10 +89,11 @@ body.plain-mode #stage, body.plain-mode #hud, body.plain-mode .loader { display:
 .plain a:hover { color: var(--amber); }
 .plain-links { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 26px; }
 .plist { list-style: none; margin: 0; padding: 0; }
-.plist li { display: grid; grid-template-columns: 9.5em 1fr; gap: 16px; padding: 14px 0; border-bottom: 1px solid #1d1f27; }
+.plist li { display: grid; grid-template-columns: 32px 8em 1fr; align-items: center; gap: 16px; padding: 14px 0; border-bottom: 1px solid #1d1f27; }
+.plist .pi { width: 32px; height: 32px; image-rendering: pixelated; }
 .plist li a { font-weight: 600; }
 .plist li span { color: #a8a397; }
-@media (max-width: 560px) { .plist li { grid-template-columns: 1fr; gap: 2px; } }
+@media (max-width: 560px) { .plist li { grid-template-columns: 32px 1fr; column-gap: 12px; row-gap: 2px; } .plist .pi { grid-row: span 2; } }
 .plain-foot { margin-top: 48px; }
 .linkish { font: inherit; color: var(--dim); background: none; border: 0; padding: 0; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 body.no-3d .plain-foot { display: none; }

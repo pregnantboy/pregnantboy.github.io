@@ -2,6 +2,7 @@
 // Colours are packed as little-endian RGBA in a Uint32 (0xAABBGGRR). 0 = transparent.
 
 import { drawText, textWidth } from './font.js';
+import { paintProjectIcon } from '../../icons.js';
 
 export function rgb(r, g, b) { return (0xff000000 | (b << 16) | (g << 8) | r) >>> 0; }
 export function hex(h) {
@@ -509,7 +510,7 @@ function spriteCooler() {
   p.rect(24, 38, 6, 4, hex('#3498db')); p.rect(34, 38, 6, 4, hex('#e74c3c')); p.rect(24, 50, 16, 3, hex('#9aa0a8'));
   return p.outline(OUT);
 }
-function spriteDesk(screenCol, letter) {
+function spriteDesk(screenCol, icon) {
   const p = new Pix(64, 64);
   // desk
   p.rect(4, 40, 56, 5, hex('#8a6a45')); p.rect(4, 40, 56, 1, hex('#b08a5c'));
@@ -517,13 +518,14 @@ function spriteDesk(screenCol, letter) {
   p.rect(38, 48, 14, 1, hex('#4a3720')); p.rect(38, 53, 14, 1, hex('#4a3720'));
   if (screenCol) {
     // beige CRT with a glowing screen
-    p.rect(17, 12, 30, 25, hex('#d6cfb8')); p.rect(17, 12, 30, 1, hex('#efe9d6')); p.rect(46, 12, 1, 25, hex('#9e977f'));
-    p.rect(20, 15, 24, 17, hex('#101418'));
-    p.rect(21, 16, 22, 15, shade(screenCol, 0.55));
-    p.rect(22, 17, 20, 13, screenCol);
-    for (let y = 17; y < 30; y += 2) p.rect(22, y, 20, 1, shade(screenCol, 0.82));
-    p.text(letter, 29, 20, P.white);
-    p.rect(39, 33, 4, 2, hex('#2ecc71'));
+    p.rect(17, 10, 30, 27, hex('#d6cfb8')); p.rect(17, 10, 30, 1, hex('#efe9d6')); p.rect(46, 10, 1, 27, hex('#9e977f'));
+    p.rect(20, 12, 24, 21, hex('#101418'));
+    p.rect(21, 13, 22, 19, shade(screenCol, 0.55));
+    p.rect(22, 14, 20, 17, screenCol);
+    for (let y = 14; y < 31; y += 2) p.rect(22, y, 20, 1, shade(screenCol, 0.82));
+    // the project's own icon on the screen
+    if (!paintProjectIcon(icon, (a, b, w, h, c) => p.rect(a, b, w, h, hex(c)), 24, 14, 16, true)) p.text('?', 29, 18, P.white);
+    p.rect(40, 34, 3, 2, hex('#2ecc71'));
     p.rect(26, 37, 12, 3, hex('#b8b19a')); p.rect(14, 38, 20, 2, hex('#e9e4d4'));
     p.rect(46, 35, 6, 5, hex('#f4f1ea')); p.rect(52, 36, 2, 3, hex('#f4f1ea'));
   } else {
@@ -647,7 +649,7 @@ export function buildArt() {
     plant: spritePlant(), cooler: spriteCooler(), desk: spriteDesk(0, ''),
   };
   const weapons = { mug: [weaponMug(0), weaponMug(1)], stapler: [weaponStapler(0), weaponStapler(1)] };
-  return { walls, rackB, doors, floors, ceils, lamps, spr, weapons, terminal: (col, letter) => spriteDesk(hex(col), letter), marker: (col) => spriteMarker(hex(col)) };
+  return { walls, rackB, doors, floors, ceils, lamps, spr, weapons, terminal: (col, icon) => spriteDesk(hex(col), icon), marker: (col) => spriteMarker(hex(col)) };
 }
 
 // ------------------------------------------------------------------ desktop icon

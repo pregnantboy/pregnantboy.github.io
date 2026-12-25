@@ -88,7 +88,7 @@ export function createGame(env = {}) {
   function isWallCh(ch) { return !!A.walls[ch] || ch === '$'; }
   const termCache = new Map();
   function terminalArt(proj) {
-    if (!termCache.has(proj.id)) termCache.set(proj.id, { img: A.terminal(proj.color || '#3a8fd6', proj.name[0]), marker: A.marker(proj.color || '#3a8fd6') });
+    if (!termCache.has(proj.id)) termCache.set(proj.id, { img: A.terminal(proj.color || '#3a8fd6', proj.id), marker: A.marker(proj.color || '#3a8fd6') });
     return termCache.get(proj.id);
   }
 
