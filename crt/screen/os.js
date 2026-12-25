@@ -38,6 +38,7 @@ const KINDS = {
   games: { title: 'Games', icon: 'games', w: 400, h: 270 },
   school: { title: 'School', icon: 'folder', w: 470, h: 320 },
   bmp: { title: SCHOOL_IMAGE.name + ' - Image Viewer', icon: 'bmp', w: 470, h: 430 },
+  web: { title: 'pboy Navigator', icon: 'globe', w: 860, h: 610 },
   display: { title: 'Display Properties', icon: 'display', w: 392, h: 374 },
 };
 const STORE = 'pboy.';
@@ -498,6 +499,7 @@ export class ScreenOS {
     const ph = this._phase;
     this._tickMemo(now);
     this._tickCreep(now);
+    this._syncWeb();
     if (ph === 'post') {
       this.sceneDirty = true;
       if (t >= 2550) this._setPhase('splash');
@@ -978,6 +980,14 @@ export class ScreenOS {
         }
         for (let x = 11; x < 23; x += 3) p.r(x, 10, 1, 17, '#a8a8a8');
         p.r(9, 28, 14, 1, '#3a3a3a');
+        break;
+      }
+      case 'globe': {
+        // a blue globe with green land, for the Navigator
+        p.r(10, 3, 12, 2, '#1e1e1e'); p.r(6, 5, 20, 2, '#1e1e1e'); p.r(4, 7, 24, 18, '#1e1e1e'); p.r(6, 25, 20, 2, '#1e1e1e'); p.r(10, 27, 12, 2, '#1e1e1e');
+        p.r(10, 5, 12, 2, '#3a7bd5'); p.r(6, 7, 20, 18, '#3a7bd5'); p.r(10, 25, 12, 2, '#3a7bd5');
+        p.r(9, 8, 7, 5, '#4caf50'); p.r(11, 13, 6, 6, '#4caf50'); p.r(19, 10, 5, 4, '#4caf50'); p.r(18, 18, 6, 5, '#4caf50');
+        p.r(8, 8, 3, 3, '#8fc1ff');
         break;
       }
       case 'bmp': {
@@ -1957,6 +1967,7 @@ export class ScreenOS {
     if (w) {
       if (o.page !== undefined && kind === 'projects') { w.data.page = o.page; w.scroll = 0; }
       if (o.path !== undefined && kind === 'school') { w.data.path = o.path.slice(); w.scroll = 0; this._syncRoute(); }
+      if (o.project !== undefined && kind === 'web') { w.data.project = o.project; this._syncRoute(); }
       if (w.min) this._restore(w);
       else this._focus(w, o.silent);
       return w;
@@ -1984,6 +1995,7 @@ export class ScreenOS {
     this._clampWin(w);
     if (kind === 'projects') w.data.page = o.page || null;
     if (kind === 'school') w.data.path = (o.path || []).slice();
+    if (kind === 'web') w.data.project = o.project || null;
     if (kind === 'terminal') this._termInit(w);
     if (kind === 'mines') this._minesInit(w);
     if (kind === 'display') this._initDisplay(w);
@@ -2082,6 +2094,7 @@ export class ScreenOS {
       case 'games': return '/games';
       case 'display': return '/display';
       case 'school': return ['/school', ...schoolSlugs(w.data.path)].join('/');
+      case 'web': return w.data.project ? '/projects/' + w.data.project + '/site' : '/projects';
       case 'bmp': return ['/school', ...schoolSlugs(IMAGE_PATH), SCHOOL_IMAGE.name].join('/');
       default: return w.spec ? w.spec.route : '/';
     }
@@ -2122,6 +2135,7 @@ export class ScreenOS {
       case '': this._openWindow('welcome', o); return true;
       case 'projects': case 'portfolio': {
         const id = parts[1] && this.PROJECTS.some((p) => p.id === parts[1]) ? parts[1] : null;
+        if (id && parts[2] === 'site') { this._openWeb(this.PROJECTS.find((p) => p.id === id), o); return true; }
         this._openWindow('projects', Object.assign({ page: id }, o));
         return true;
       }
@@ -2187,7 +2201,7 @@ export class ScreenOS {
     const fn = {
       welcome: this._drawWelcome, projects: this._drawProjects, resume: this._drawResume2,
       contact: this._drawContact, novel: this._drawNovel, handbook: this._drawNovel, chapel: this._drawChapel, terminal: this._drawTerminal, mines: this._drawMines, recycle: this._drawRecycle,
-      games: this._drawGames, display: this._drawDisplay, school: this._drawSchool, bmp: this._drawBmp,
+      games: this._drawGames, display: this._drawDisplay, school: this._drawSchool, bmp: this._drawBmp, web: this._drawWeb,
     }[w.kind];
     try { fn.call(this, w, cr); } catch (e) { if (typeof console !== 'undefined') console.error(e); }
     this.popClip();
@@ -2404,6 +2418,80 @@ export class ScreenOS {
     this.txt(this.ellipsis(status, r.w - 20, fs.sm), r.x + 8, sy + stH / 2, fs.sm, C.black);
   }
 
+  // ---------------------------------------------------------------- pboy Navigator
+  // A browser window for the projects. The page itself is a real frame that main.js lays over this
+  // window's body (see the 'web' hook); what's drawn here shows whenever the frame can't.
+
+  _openWeb(p, o = {}) {
+    if (!p) return null;
+    return this._openWindow('web', Object.assign({}, o, { project: p.id }));
+  }
+
+  _webProject(w) { return w && this.PROJECTS.find((q) => q.id === w.data.project); }
+
+  // the frame is only shown when nothing could be drawn over it
+  _webState() {
+    const w = this.windows.find((q) => q.kind === 'web');
+    const p = this._webProject(w);
+    const body = w && w.data.body;
+    const show = !!(w && p && body && p.frame !== false && !w.min && !w.opening && this.active === w && this._phase === 'desktop'
+      && !this.menu && !this.ctxMenu && !this.dialog && !this.saver && !this.anims.length && !(this.drag && this.drag.w === w && this.drag.resize));
+    if (!w || !p || !body) return { show: false, url: null };
+    return {
+      show, url: p.url,
+      x: this.X(body.x), y: this.X(body.y), w: Math.round(body.w * this.k), h: Math.round(body.h * this.k),
+      lw: Math.round(body.w), lh: Math.round(body.h),
+    };
+  }
+
+  _syncWeb() {
+    if (!this.hooks || typeof this.hooks.web !== 'function') return;
+    const s = this._webState();
+    const key = JSON.stringify(s);
+    if (key === this._webKey) return;
+    this._webKey = key;
+    this._h('web', s);
+  }
+
+  _drawWeb(w, r) {
+    const M = this.M, B = this.B, fs = M.fs;
+    const p = this._webProject(w);
+    if (!p) { w.data.body = null; return; }
+    const tbH = 30;
+    // toolbar: back to the project page, the address, and a way out to a real tab
+    const backW = this.phone ? 66 : 64;
+    this.button(w.id + ':back', r.x + 4, r.y + 3, backW, tbH - 6, 'Back', { win: w, size: fs.ui, onClick: () => this._openWindow('projects', { page: p.id }) });
+    const tabW = this.phone ? 84 : 112;
+    this.button(w.id + ':tab', r.x + r.w - tabW - 4, r.y + 3, tabW, tbH - 6, this.phone ? 'New tab' : 'Open in new tab', { win: w, ext: true, size: fs.sm + 1, onClick: () => this._h('openUrl', p.url) });
+    const ax = r.x + backW + 10, aw = r.w - backW - tabW - 22;
+    this.fr(ax, r.y + 4, aw, tbH - 8, '#ffffff');
+    this.bevel(ax, r.y + 4, aw, tbH - 8, 'field');
+    this.icon('proj:' + p.id, ax + 5, r.y + (tbH - 16) / 2, 16);
+    const full = /^https?:/.test(p.url) ? p.url : 'https://ianchen.xyz' + p.url;
+    this.txt(this.ellipsis(full, aw - 32, fs.ui), ax + 26, r.y + tbH / 2, fs.ui, C.black);
+    // the page area
+    const bodyY = r.y + tbH;
+    const body = { x: r.x + 2 + B * 2, y: bodyY + B * 2, w: r.w - 4 - B * 4, h: r.h - tbH - B * 4 - 2 };
+    this.bevel(r.x + 2, bodyY, r.w - 4, r.h - tbH - 2, 'field');
+    this.fr(body.x, body.y, body.w, body.h, '#ffffff');
+    w.data.body = body;
+    // what shows when the real page can't: in the room view, behind a menu, or for a site that won't be framed
+    const cx = body.x + body.w / 2;
+    let y = body.y + Math.max(24, body.h * 0.22);
+    const isz = this.phone ? 48 : 64;
+    this.icon('proj:' + p.id, cx - isz / 2, y, isz);
+    y += isz + 16;
+    this.txt(p.name, cx, y, fs.h1, C.black, { weight: 700, align: 'center' });
+    y += fs.h1 + 8;
+    this.txt(this._projUrlLabel(p), cx, y, fs.ui, '#606060', { align: 'center' });
+    y += fs.ui * 2;
+    const msg = p.frame === false ? "This site doesn't let other pages show it." : 'Sit down at the computer to browse it here.';
+    this.txt(this.ellipsis(msg, body.w - 24, fs.ui), cx, y, fs.ui, '#404040', { align: 'center' });
+    y += fs.ui * 1.8;
+    const bw = 180, bh = 34;
+    this.button(w.id + ':out', cx - bw / 2, y, bw, bh, 'Open in a new tab', { primary: true, ext: true, win: w, size: fs.ui, onClick: () => this._h('openUrl', p.url) });
+  }
+
   // ---------------------------------------------------------------- School
 
   _schoolGo(w, path) {
@@ -2572,10 +2660,10 @@ export class ScreenOS {
       const bh = this.phone ? 34 : 38;
       const bw1 = this.phone ? Math.min(160, (wd - pad * 2 - 10) / 2) : 160;
       const bw2 = bw1;
-      this.button(w.id + ':visit', x + pad, y, bw1, bh, 'Visit site', { primary: true, ext: true, win: w, size: fs.ui + 1, onClick: () => this._h('openUrl', p.url) });
+      this.button(w.id + ':visit', x + pad, y, bw1, bh, 'Visit site', { primary: true, win: w, size: fs.ui + 1, onClick: () => this._openWeb(p, { from: { x: x + pad, y, w: bw1, h: bh } }) });
       this.button(w.id + ':backto', x + pad + bw1 + 10, y, bw2, bh, 'Back to projects', { win: w, size: fs.ui, onClick: () => this._projPage(w, null) });
       y += bh + 12;
-      this.txt('Opens ' + this._projUrlLabel(p), x + pad, y + fs.sm * 0.7, fs.sm, '#707070');
+      this.txt('Opens ' + this._projUrlLabel(p) + ' in pboy Navigator', x + pad, y + fs.sm * 0.7, fs.sm, '#707070');
       y += fs.sm * 1.6 + pad;
       return y - y0;
     });
@@ -2730,7 +2818,7 @@ export class ScreenOS {
     const a = this.creep.active, cfg = this.creep.cfg;
     const el = (now - a.start) / 1000;
     if (a.type === 'chair') {
-      if (el > cfg.chair.longest) this._creepEnd();
+      if (el > cfg.chair.longest || (this._phase === 'desktop' && this._creepBusy())) this._creepEnd();
       return;
     }
     if (a.type === 'typing') {
@@ -3694,7 +3782,7 @@ export class ScreenOS {
     return {
       audio: this.audio,
       data: { OWNER: this.OWNER, LINKS: this.LINKS, PROJECTS: this.PROJECTS },
-      openUrl: (u) => this._h('openUrl', u),
+      openUrl: (u) => { const pr = this.PROJECTS.find((q) => q.url === u); if (pr) this._openWeb(pr); else this._h('openUrl', u); },
       close: () => { if (this.windows.includes(w)) this._close(w); },
       setTitle: (t) => { w.data.title = t == null ? null : String(t); this.sceneDirty = true; },
       get phone() { return os.phone; },
@@ -4556,7 +4644,9 @@ export class ScreenOS {
       return;
     }
     this.press = { id: h ? h.id : null, hit: h, win: h ? h.win : null, x: lx, y: ly, sx: lx, sy: ly, t: this.now, button, cancel: false };
-    if (h && h.onDown) h.onDown(lx, ly, button);
+    // a right press only reaches handlers that ask for the button (menus, flags); it never drags a window or scrolls
+    if (h && h.onDown && (button !== 2 || h.onDown.length >= 3)) h.onDown(lx, ly, button);
+    else if (button === 2) this.press.cancel = true;
     this.sceneDirty = true;
   }
 

@@ -124,6 +124,58 @@ addEventListener("keyup", (e) => {
 // Phones: the hidden input collects typed text for the on-screen DOS prompt.
 kbd.addEventListener("input", () => { if (kbd.value) { os.text(kbd.value); audio.key(); kbd.value = ""; } });
 
+/* ---------- pboy Navigator: a real frame laid over the browser window on the glass ---------- */
+// The OS says where its browser window's page area is (canvas px) and whether nothing covers it.
+// The frame is shown only when the camera sits at the screen, and follows it every frame.
+let web = { show: false, url: null };
+let webBox = null;
+function webEl() {
+  if (webBox) return webBox;
+  webBox = document.createElement("div");
+  webBox.id = "webview";
+  webBox.className = "webview";
+  const f = document.createElement("iframe");
+  f.title = "Project page";
+  f.referrerPolicy = "no-referrer-when-downgrade";
+  // no allow-top-navigation: a page in here can't send this whole tab somewhere else
+  f.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox");
+  const scan = document.createElement("div");
+  scan.className = "webview-scan";
+  webBox.append(f, scan);
+  $("stage").appendChild(webBox);
+  return webBox;
+}
+// matrix that maps a w x h box onto four page points (tl, tr, br, bl)
+function boxTo(w, h, q) {
+  const adj = (m) => [m[4] * m[8] - m[5] * m[7], m[2] * m[7] - m[1] * m[8], m[1] * m[5] - m[2] * m[4], m[5] * m[6] - m[3] * m[8], m[0] * m[8] - m[2] * m[6], m[2] * m[3] - m[0] * m[5], m[3] * m[7] - m[4] * m[6], m[1] * m[6] - m[0] * m[7], m[0] * m[4] - m[1] * m[3]];
+  const mm = (a, b) => { const c = []; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) c.push(a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j]); return c; };
+  const mv = (m, v) => [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]];
+  const basis = (p) => { const m = [p[0][0], p[1][0], p[2][0], p[0][1], p[1][1], p[2][1], 1, 1, 1]; const v = mv(adj(m), [p[3][0], p[3][1], 1]); return mm(m, [v[0], 0, 0, 0, v[1], 0, 0, 0, v[2]]); };
+  const t = mm(basis(q), adj(basis([[0, 0], [w, 0], [w, h], [0, h]])));
+  const k = t[8];
+  return `matrix3d(${t[0] / k},${t[3] / k},0,${t[6] / k},${t[1] / k},${t[4] / k},0,${t[7] / k},0,0,1,0,${t[2] / k},${t[5] / k},0,1)`;
+}
+function placeWeb() {
+  if (!web.url && webBox && webBox.firstChild.dataset.src) { webBox.firstChild.dataset.src = ""; webBox.firstChild.src = "about:blank"; }
+  const want = web.show && web.url && scene && scene.focused && !body.classList.contains("plain-mode");
+  if (!want) { if (webBox && webBox.style.visibility !== "hidden") webBox.style.visibility = "hidden"; return; }
+  const box = webEl();
+  const f = box.firstChild;
+  if (f.dataset.src !== web.url) {
+    // the old project pages live on this site; without allow-same-origin they can't reach this page or the tab
+    const own = (() => { try { return new URL(web.url, location.href).origin === location.origin; } catch (e) { return true; } })();
+    f.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox" + (own ? "" : " allow-same-origin"));
+    f.dataset.src = web.url; f.src = web.url;
+  }
+  const pts = [[web.x, web.y], [web.x + web.w, web.y], [web.x + web.w, web.y + web.h], [web.x, web.y + web.h]].map(([x, y]) => scene.canvasToClient(x, y));
+  if (pts.some((p) => !p)) { box.style.visibility = "hidden"; return; }
+  const st = $("stage").getBoundingClientRect();
+  box.style.width = web.lw + "px";
+  box.style.height = web.lh + "px";
+  box.style.transform = boxTo(web.lw, web.lh, pts.map((p) => [p.x - st.left, p.y - st.top]));
+  box.style.visibility = "visible";
+}
+
 /* ---------- Blocked pop-ups ---------- */
 // A plain link the visitor can click themselves. Clicking a real link always counts as their own action.
 function showBlockedLink(url) {
@@ -170,6 +222,7 @@ async function start() {
         if (!openInNewTab(url)) showBlockedLink(url);
       },
       led: (name, on) => scene && scene.setLed(name, on),
+      web: (s) => { web = s; },
       creep: (what, on) => { if (what === "chair" && scene) scene.setChair(on, creepy.chair.fadeIn, creepy.chair.fadeOut); },
       wantKeyboard: (on) => {
         if (!coarse) return;
@@ -252,7 +305,7 @@ async function start() {
   $("stage").addEventListener("contextmenu", (e) => e.preventDefault());
   $("stage").addEventListener("wheel", (e) => { if (scene.focused) { os.wheel(e.deltaX, e.deltaY); } }, { passive: true });
 
-  const loop = (now) => { os.update(now); requestAnimationFrame(loop); };
+  const loop = (now) => { os.update(now); placeWeb(); requestAnimationFrame(loop); };
   requestAnimationFrame(loop);
 
   body.classList.remove("loading");
@@ -263,7 +316,9 @@ async function start() {
   if (r) { os.open(r); powerOn({ fast: true, silent: true }); }
 }
 
-start().catch((err) => {
+// Shown inside a frame (a project page that links home, opened in pboy Navigator): no computer inside the computer.
+const framed = (() => { try { return window.top !== window.self; } catch (e) { return true; } })();
+(framed ? Promise.reject(new Error("framed")) : start()).catch((err) => {
   console.warn("Falling back to the plain version:", err);
   if (new URLSearchParams(location.search).has("debug")) {
     const pre = document.createElement("pre");
