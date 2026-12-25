@@ -1,5 +1,5 @@
 // Wires the 3D room, the on-screen OS, sound, routes and the plain version.
-import { OWNER, LINKS, PROJECTS } from "./data.js";
+import { OWNER, LINKS, PROJECTS, NOVEL } from "./data.js";
 import { audio } from "./audio.js";
 
 const body = document.body;
@@ -132,11 +132,12 @@ async function start() {
   const { ScreenOS } = await import("./screen/os.js");
   os = new ScreenOS({
     canvas: uiCanvas,
-    data: { OWNER, LINKS, PROJECTS },
+    data: { OWNER, LINKS, PROJECTS, NOVEL },
     audio,
     hooks: {
       dirty: () => scene && scene.uiDirty(),
       navigate: onNavigate,
+      loadText: (src) => fetch(src, { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); }),
       openUrl: (url) => {
         const w = window.open(url, "_blank", "noopener");
         if (!w) location.href = url;

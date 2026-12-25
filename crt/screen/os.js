@@ -25,6 +25,7 @@ const KINDS = {
   projects: { title: 'My Projects', icon: 'folder', w: 560, h: 440 },
   resume: { title: 'Resume.pdf', icon: 'pdf', w: 430, h: 262 },
   contact: { title: 'Contact', icon: 'card', w: 420, h: 236 },
+  novel: { title: 'Notepad', icon: 'notepad', w: 600, h: 460 },
   terminal: { title: 'Terminal', icon: 'dos', w: 620, h: 380 },
   mines: { title: 'Mines', icon: 'mine', w: 236, h: 318 },
   recycle: { title: 'Recycle Bin', icon: 'bin', w: 400, h: 250 },
@@ -49,6 +50,7 @@ const DESKTOP_ICONS = [
   { id: 'projects', label: 'My Projects', icon: 'folder', tip: 'Things I built' },
   { id: 'resume', label: 'Resume.pdf', icon: 'pdf', tip: 'Shortcut to Resume.pdf', shortcut: true },
   { id: 'contact', label: 'Contact', icon: 'card', tip: 'Say hi' },
+  { id: 'novel', label: 'novel_final_v9.txt', icon: 'notepad', tip: 'Work in progress' },
   { id: 'terminal', label: 'Terminal', icon: 'dos', tip: 'For keyboard people' },
   { id: 'mines', label: 'Mines', icon: 'mine', tip: "Don't click the mines" },
   { id: 'recycle', label: 'Recycle Bin', icon: 'bin', tip: 'Nothing to see here' },
@@ -150,6 +152,8 @@ export class ScreenOS {
     this.OWNER = data.OWNER || {};
     this.LINKS = data.LINKS || {};
     this.PROJECTS = data.PROJECTS || [];
+    this.NOVEL = data.NOVEL || null;
+    this.novel = { state: 'idle', text: '', lines: null, cols: 0 };
     this.audio = audio;
     this.hooks = hooks || {};
 
@@ -1985,6 +1989,7 @@ export class ScreenOS {
       case 'projects': return w.data.page ? '/projects/' + w.data.page : '/projects';
       case 'resume': return '/resume';
       case 'contact': return '/contact';
+      case 'novel': return '/novel';
       case 'terminal': return '/terminal';
       case 'mines': return '/mines';
       case 'games': return '/games';
@@ -2025,7 +2030,7 @@ export class ScreenOS {
         this._openWindow('projects', Object.assign({ page: id }, o));
         return true;
       }
-      case 'resume': case 'contact': case 'terminal': case 'mines':
+      case 'resume': case 'contact': case 'terminal': case 'mines': case 'novel':
         this._openWindow(head, o); return true;
       case 'dos': this._openWindow('terminal', o); return true;
       default: this._openWindow('welcome', o); return false;
@@ -2086,7 +2091,7 @@ export class ScreenOS {
     this.pushClip(cr.x, cr.y, cr.w, cr.h);
     const fn = {
       welcome: this._drawWelcome, projects: this._drawProjects, resume: this._drawResume2,
-      contact: this._drawContact, terminal: this._drawTerminal, mines: this._drawMines, recycle: this._drawRecycle,
+      contact: this._drawContact, novel: this._drawNovel, terminal: this._drawTerminal, mines: this._drawMines, recycle: this._drawRecycle,
       games: this._drawGames, display: this._drawDisplay,
     }[w.kind];
     try { fn.call(this, w, cr); } catch (e) { if (typeof console !== 'undefined') console.error(e); }
@@ -2386,6 +2391,97 @@ export class ScreenOS {
     });
   }
 
+  // ----------------------------------------------------------------- novel
+
+  // A desktop label: wrap on spaces, then break words that are still too wide after "_" or ".".
+  _iconLabel(label, maxW, size) {
+    const out = [];
+    for (const ln of this.wrap(label, maxW, size)) {
+      if (this.tw(ln, size) <= maxW) { out.push(ln); continue; }
+      let cur = '';
+      for (const part of ln.split(/(?<=[_.])/)) {
+        if (cur && this.tw(cur + part, size) > maxW) { out.push(cur); cur = part; } else cur += part;
+      }
+      if (cur) out.push(cur);
+    }
+    return out;
+  }
+
+  _isNovel(a) {
+    if (!this.NOVEL || !a) return false;
+    const n = this.NOVEL.name.toLowerCase();
+    return a === 'novel' || a === n || a === n.replace(/\.txt$/, '');
+  }
+
+  _novelLoad() {
+    const n = this.novel;
+    if (n.state !== 'idle' || !this.NOVEL) return;
+    n.state = 'loading';
+    const done = (text) => { n.state = 'ready'; n.text = String(text).replace(/\r\n?/g, '\n'); n.lines = null; this.sceneDirty = true; this._h('dirty'); };
+    const fail = () => { n.state = 'error'; this.sceneDirty = true; this._h('dirty'); };
+    try {
+      const p = this.hooks.loadText ? this.hooks.loadText(this.NOVEL.src) : fetch(this.NOVEL.src).then((r) => (r.ok ? r.text() : Promise.reject(r.status)));
+      Promise.resolve(p).then(done, fail);
+    } catch (e) { fail(); }
+  }
+
+  // Monospace wrap that keeps leading spaces and indents the rest of a wrapped line to match.
+  _novelWrap(cols) {
+    const n = this.novel;
+    if (n.lines && n.cols === cols) return n.lines;
+    const out = [];
+    for (const raw of n.text.split('\n')) {
+      if (raw.length <= cols) { out.push(raw); continue; }
+      const lead = raw.match(/^ */)[0];
+      const ind = lead.length < cols / 2 ? lead : '';
+      let rest = raw.slice(lead.length), first = true;
+      while (rest.length) {
+        const pre = first ? lead : ind;
+        const room = Math.max(8, cols - pre.length);
+        if (rest.length <= room) { out.push(pre + rest); break; }
+        let cut = rest.lastIndexOf(' ', room);
+        if (cut <= 0) cut = room;
+        out.push(pre + rest.slice(0, cut));
+        rest = rest.slice(cut).replace(/^ /, '');
+        first = false;
+      }
+    }
+    n.lines = out; n.cols = cols;
+    return out;
+  }
+
+  _drawNovel(w, r) {
+    const M = this.M, fs = M.fs, B = this.B;
+    this._novelLoad();
+    const mh = this.phone ? 24 : 22;
+    let mx = r.x + 6;
+    for (const m of ['File', 'Edit', 'Search', 'Help']) {
+      this.txt(m, mx + 4, r.y + mh / 2, fs.ui, C.black);
+      mx += this.tw(m, fs.ui) + 16;
+    }
+    this.txt('Read-only', r.x + r.w - 8, r.y + mh / 2, fs.sm, '#606060', { align: 'right' });
+    const y = r.y + mh;
+    this.bevel(r.x, y, r.w, r.h - mh, 'field');
+    const n = this.novel;
+    const size = this.phone ? fs.mono : 17;
+    const lh = size * 1.12;
+    const ax = r.x + B * 2, ay = y + B * 2, aw = r.w - B * 4, ah = r.h - mh - B * 4;
+    this._scrollArea(w, 'text', ax, ay, aw, ah, (x, y0, wd) => {
+      if (n.state !== 'ready') {
+        this.txt(n.state === 'error' ? 'Cannot read ' + (this.NOVEL ? this.NOVEL.name : 'the file') + '.' : 'Opening...', x + 10, y0 + 8 + lh / 2, size, C.black, { font: MONO });
+        return lh + 16;
+      }
+      const cw = this.tw('MMMMMMMMMM', size, 400, MONO) / 10;
+      const cols = Math.max(16, Math.floor((wd - 24) / cw) - 1);
+      const lines = this._novelWrap(cols);
+      const top = y0 + 8;
+      const from = Math.max(0, Math.floor((ay - top) / lh) - 1);
+      const to = Math.min(lines.length, Math.ceil((ay + ah - top) / lh) + 1);
+      for (let i = from; i < to; i++) if (lines[i]) this.txt(lines[i], x + 10, top + i * lh + lh / 2, size, C.black, { font: MONO });
+      return lines.length * lh + 20;
+    });
+  }
+
   // ---------------------------------------------------------------- resume
 
   // The resume was deleted on purpose. Everything that used to open it lands here.
@@ -2526,7 +2622,7 @@ export class ScreenOS {
       else if (hits.length > 1) this._termPrint(w, hits.map((p) => p.id).join('  '));
       return;
     }
-    const cmds = ['help', 'dir', 'open ', 'resume', 'contact', 'games', 'mines', 'paint', 'taskmgr', 'cls', 'ver', 'exit', ...this.apps.map((a) => a.id)];
+    const cmds = ['help', 'dir', 'open ', 'type ', 'resume', 'contact', 'games', 'mines', 'paint', 'taskmgr', 'cls', 'ver', 'exit', ...this.apps.map((a) => a.id)];
     const hits = cmds.filter((c) => c.startsWith(v.toLowerCase()));
     if (v && hits.length === 1) w.data.input = hits[0];
   }
@@ -2565,6 +2661,7 @@ export class ScreenOS {
         P('open <project>    open one, like "open kat"');
         P('resume            my resume (missing)');
         P('contact           where to find me');
+        if (this.NOVEL) P('type <file>       read a file, like "type novel"');
         P('games             open the Games folder');
         P('mines             play Mines');
         P('paint             open pboyPaint');
@@ -2583,8 +2680,9 @@ export class ScreenOS {
           const yr = (p.year || (p.tag === 'new' ? '' : 'ARCH')).padEnd(6, ' ');
           P(nm + yr + (p.desc || ''), { project: p.id });
         }
-        P(`       ${this.PROJECTS.length} project(s)`);
-        P('');
+        if (this.NOVEL) P(this.NOVEL.name, { file: 'novel' });
+        P(`       ${this.PROJECTS.length} project(s)` + (this.NOVEL ? ', 1 file' : ''));
+        if (!this.NOVEL) P('');
         P('Type "open <name>", or click one above.');
         P('');
         break;
@@ -2593,6 +2691,7 @@ export class ScreenOS {
         if (!arg) { P('Usage: open <project>. Try "dir" first.'); P(''); break; }
         const a = arg.toLowerCase();
         if (['resume', 'resume.pdf'].includes(a)) return this._termRun(w, 'resume');
+        if (this._isNovel(a)) { P('Opening ' + this.NOVEL.name + '...'); P(''); this._openWindow('novel', {}); break; }
         if (['mines', 'contact', 'games', 'paint'].includes(a)) return this._termRun(w, a);
         const ap = this._app(a);
         if (ap) return this._termRun(w, ap.id);
@@ -2604,6 +2703,10 @@ export class ScreenOS {
         this._openWindow('projects', { page: p.id });
         break;
       }
+      case 'type': case 'cat': case 'more': case 'notepad': case 'edit':
+        if (this._isNovel(arg.toLowerCase())) { P('Opening ' + this.NOVEL.name + '...'); P(''); this._openWindow('novel', {}); break; }
+        P(arg ? 'File not found - ' + arg : 'Usage: ' + cmd + ' <file>. Try "dir".'); P('');
+        break;
       case 'resume': case 'resume.pdf':
         P('File not found - RESUME.PDF');
         P('It was here. It is not here now.');
@@ -2642,6 +2745,7 @@ export class ScreenOS {
       case 'hi': case 'hello': case 'hey': P('Hi! Type "help" to see what I can do.'); P(''); break;
       case 'format': case 'del': case 'rm': case 'deltree': P('Access denied. Nice try though.'); P(''); break;
       default:
+        if (this._isNovel(cmd)) { P('Opening ' + this.NOVEL.name + '...'); P(''); this._openWindow('novel', {}); break; }
         if (this._app(cmd)) { P('Starting ' + this._app(cmd).title + '...'); P(''); this._openWindow('app:' + cmd, {}); break; }
         if (this._findProject(cmd) && this._findProject(cmd).id === cmd) return this._termRun(w, 'open ' + cmd);
         P('Bad command or file name');
@@ -2695,15 +2799,16 @@ export class ScreenOS {
     rows.forEach((row, i) => {
       const y = r.y + pad + i * lh;
       if (row.a) {
-        const id = w.id + ':ln:' + (row.a.project || row.a.url);
+        const id = w.id + ':ln:' + (row.a.project || row.a.file || row.a.url);
         const hot = this.hot(id);
         const tw = row.t.length * cw;
         if (hot) this.fr(r.x + pad - 2, y, tw + 4, lh, '#c8c8c8');
         this.txt(row.t, r.x + pad, y + lh / 2, size, hot ? '#000' : '#ffffff', { font: MONO });
         this.hit(r.x + pad, y, Math.min(tw, r.w - pad * 2), lh, {
-          id, win: w, cursor: 'hand', tip: row.a.project ? 'Open ' + row.a.project : 'Opens in a new tab',
+          id, win: w, cursor: 'hand', tip: row.a.project ? 'Open ' + row.a.project : row.a.file ? 'Open ' + row.t : 'Opens in a new tab',
           onClick: () => {
             if (row.a.project) { this._termPrint(w, 'C:\\>open ' + row.a.project); this._termRun(w, 'open ' + row.a.project); }
+            else if (row.a.file) { this._termPrint(w, 'C:\\>type ' + row.t); this._termRun(w, 'type ' + row.t); }
             else this._h('openUrl', row.a.url);
             this.sceneDirty = true;
           },
@@ -2998,6 +3103,7 @@ export class ScreenOS {
 
   _app(id) { return this.apps.find((a) => a.id === id) || null; }
   _kind(kind) {
+    if (kind === 'novel') return this.NOVEL ? Object.assign({}, KINDS.novel, { title: this.NOVEL.name + ' - Notepad' }) : null;
     if (KINDS[kind]) return KINDS[kind];
     if (typeof kind === 'string' && kind.startsWith('app:')) {
       const a = this._app(kind.slice(4));
@@ -3160,6 +3266,7 @@ export class ScreenOS {
     const many = this._games().length > 1;
     for (const ic of DESKTOP_ICONS) {
       if (ic.id === 'mines' && many) out.push({ id: 'games', label: 'Games', icon: 'games', tip: 'Mines and friends' });
+      else if (ic.id === 'novel') { if (this.NOVEL) out.push(Object.assign({}, ic, { label: this.NOVEL.name })); }
       else out.push(ic);
     }
     // new things go after the Recycle Bin, so they start a fresh column and catch the eye
@@ -3253,7 +3360,7 @@ export class ScreenOS {
       this.glyph(['..BBB', '...BB', '..B.B', '.B...', 'B....'], ix + s / 2, iy + 32 - s / 2, C.black, Math.max(1, Math.round(this.k)));
     }
     if (!o.ghost && this.down(id)) { g.globalAlpha = 0.45; this.fr(ix, iy, 32, 32, C.navy); g.globalAlpha = 1; }
-    const lines = this.wrap(ic.label, M.cellW - 6, fs);
+    const lines = this._iconLabel(ic.label, M.cellW - 6, fs);
     const lh = fs * 1.3;
     lines.forEach((ln, j) => {
       const w = this.tw(ln, fs) + 6;
