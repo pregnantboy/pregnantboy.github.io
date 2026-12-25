@@ -10,6 +10,7 @@ import { createPaint, paintIcon } from './paint.js';
 import { COMPANY } from '../data.js';
 import { LORE } from '../lore.js';
 import { paintProjectIcon } from '../icons.js';
+import { CREEPY } from '../creepy.js';
 import { SCHOOL, SCHOOL_IMAGE, IMAGE_PATH, schoolAt, schoolFromSlugs, schoolSlugs, paintRooster, ROOSTER_W, ROOSTER_H } from '../school.js';
 
 const UI = '"Pixelify Sans", "Trebuchet MS", Verdana, sans-serif';
@@ -153,7 +154,9 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const inR = (x, y, r) => r && x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
 
 export class ScreenOS {
-  constructor({ canvas, data = {}, audio = null, hooks = {} } = {}) {
+  constructor({ canvas, data = {}, audio = null, hooks = {}, reduced = false, creepy = CREEPY } = {}) {
+    this.reduced = !!reduced;
+    this.creep = { cfg: creepy || CREEPY, t0: null, next: 0, active: null, hide: null };
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.CW = canvas.width || 1024;
@@ -377,6 +380,7 @@ export class ScreenOS {
       return;
     }
     this.lastInput = this.now;
+    this._creepInterrupt();
 
     const ph = this._phase;
     if (ph === 'post' || ph === 'splash' || ph === 'resume') {
@@ -412,6 +416,7 @@ export class ScreenOS {
   key(e) {
     if (!e) return;
     this.lastInput = this.now;
+    this._creepInterrupt();
     const pd = () => { try { e.preventDefault && e.preventDefault(); } catch (er) { /* */ } };
     if (this.saver) { this._endSaver(); pd(); return; }
     const ph = this._phase;
@@ -492,6 +497,7 @@ export class ScreenOS {
 
     const ph = this._phase;
     this._tickMemo(now);
+    this._tickCreep(now);
     if (ph === 'post') {
       this.sceneDirty = true;
       if (t >= 2550) this._setPhase('splash');
@@ -1495,6 +1501,7 @@ export class ScreenOS {
     if (this.now >= this.refreshUntil) {
       for (const o of lay) {
         const ic = o.ic;
+        if (this.creep.hide === ic.id) continue;
         const { ix, iy, h } = this._drawIconCell(ic, o.x, o.y);
         this.hit(o.x + 4, o.y, M.cellW - 8, h, {
           id: 'icon:' + ic.id, cursor: 'hand', tip: ic.tip,
@@ -1522,6 +1529,7 @@ export class ScreenOS {
       this._drawIconCell(d.ic, d.x - d.ox, d.y - d.oy, { ghost: true });
       g.globalAlpha = 1;
     }
+    this._drawCreep();
     if (this.menu) this._drawMenu();
     if (this.ctxMenu) this._drawCtx();
     if (this.dialog) this._drawDialog();
@@ -2667,6 +2675,190 @@ export class ScreenOS {
   // ------------------------------------------------------------------ memos
 
   // A rare memo from management. Never during an app, the novel, the chapel or right after a project link.
+  // ---------------------------------------------------------------- the creepy touches
+  // Timings and switches live in crt/creepy.js. None of this adds a hit target or touches a window.
+
+  /** Any input from outside the screen (the room, the page) counts as the visitor being here. */
+  noteActivity() { this.lastInput = this.now; this._creepInterrupt(); }
+
+  _creepInterrupt() {
+    const a = this.creep.active;
+    if (!a) return;
+    if (a.type === 'typing') this._creepEnd(); // their own typing stays exactly as it was
+    else if (a.type === 'chair') this._creepEnd();
+    // the visitor pointer finishes its short walk; it never blocks a click
+  }
+
+  _creepBusy() {
+    if (this.dialog || this.menu || this.ctxMenu || this.saver || this.iconDrag || this.drag || this.anims.length) return true;
+    return this.windows.some((w) => !w.min && (w.app || w.kind === 'novel' || w.kind === 'chapel' || w.kind === 'handbook'));
+  }
+
+  _tickCreep(now) {
+    const C = this.creep, cfg = C.cfg;
+    if (!cfg || !cfg.on) return;
+    if (C.t0 === null) { C.t0 = now; C.next = now + cfg.quiet * 1000; }
+    if (C.active) return this._stepCreep(now);
+    if (now < C.next) return;
+    const idle = now - this.lastInput;
+    if (idle < cfg.idle * 1000) return;
+    const ph = this._phase;
+    const cands = [];
+    if (ph === 'desktop' && !this._creepBusy()) {
+      const term = this.active && this.active.kind === 'terminal' && !this.active.min ? this.active : null;
+      if (cfg.typing.on && term && !term.data.input && idle >= cfg.typing.idle * 1000) cands.push(() => this._startTyping(term));
+      if (cfg.visitor.on) { const plan = this._planVisitor(); if (plan) cands.push(() => this._startVisitor(plan)); }
+    }
+    if (cfg.chair.on && idle >= cfg.chair.idle * 1000 && (ph === 'off' || (ph === 'desktop' && !this._creepBusy()))) cands.push(() => this._startChair());
+    if (!cands.length) return;
+    cands[Math.floor(Math.random() * cands.length)]();
+  }
+
+  _creepEnd() {
+    const C = this.creep, a = C.active;
+    if (!a) return;
+    if (a.type === 'typing' && a.w) { a.w.data.ghost = ''; }
+    if (a.type === 'chair') this._h('creep', 'chair', false);
+    C.active = null;
+    C.hide = null;
+    const g = C.cfg.gap;
+    C.next = this.now + (g[0] + Math.random() * (g[1] - g[0])) * 1000;
+    this.sceneDirty = true;
+  }
+
+  _stepCreep(now) {
+    const a = this.creep.active, cfg = this.creep.cfg;
+    const el = (now - a.start) / 1000;
+    if (a.type === 'chair') {
+      if (el > cfg.chair.longest) this._creepEnd();
+      return;
+    }
+    if (a.type === 'typing') {
+      const T = cfg.typing, txt = T.text;
+      if (!a.w || a.w.min || !this.windows.includes(a.w)) return this._creepEnd();
+      let shown;
+      if (this.reduced) shown = el < T.hold + 2 ? txt : '';
+      else {
+        const typed = txt.length * T.perChar;
+        if (el < typed) shown = txt.slice(0, Math.floor(el / T.perChar) + 1);
+        else if (el < typed + T.hold) shown = txt;
+        else shown = txt.slice(0, Math.max(0, txt.length - Math.floor((el - typed - T.hold) / T.perDelete)));
+      }
+      if (shown !== a.w.data.ghost) { a.w.data.ghost = shown; this.sceneDirty = true; }
+      if (el > 1 && !shown) this._creepEnd();
+      return;
+    }
+    if (a.type === 'visitor') {
+      const V = cfg.visitor;
+      const t1 = V.enter, t2 = t1 + V.hold, t3 = t2 + V.drag, t4 = t3 + V.leave;
+      const ease = (p) => (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2);
+      const lerp = (A, B, p) => ({ x: A.x + (B.x - A.x) * p, y: A.y + (B.y - A.y) * p });
+      const P = a.plan;
+      if (el < t1) a.pos = lerp(P.start, P.grab, ease(el / t1));
+      else if (el < t2) { a.pos = P.grab; this.creep.hide = P.ic.id; }
+      else if (el < t3) { a.pos = lerp(P.grab, P.drop, ease((el - t2) / V.drag)); this.creep.hide = P.ic.id; }
+      else {
+        if (!a.done) { a.done = true; this._creepMoveIcon(P); this.creep.hide = null; }
+        a.pos = lerp(P.drop, P.exit, ease(Math.min(1, (el - t3) / V.leave)));
+      }
+      a.dragging = el >= t2 && el < t3;
+      this.sceneDirty = true;
+      if (el >= t4) this._creepEnd();
+    }
+  }
+
+  _startChair() {
+    this.creep.active = { type: 'chair', start: this.now };
+    this._h('creep', 'chair', true);
+  }
+
+  _startTyping(w) {
+    w.data.ghost = '';
+    this.creep.active = { type: 'typing', start: this.now, w };
+  }
+
+  // one icon that no window covers, and a free, uncovered cell next to it
+  _planVisitor() {
+    const lay = this.iconLay || this._iconLayout();
+    if (!lay || !lay.length) return null;
+    const M = this.M;
+    const { cols, rows } = this._iconGrid();
+    const wins = this.windows.filter((w) => !w.min).map((w) => this.wr(w));
+    const covered = (x, y) => wins.some((r) => x + M.cellW > r.x && x < r.x + r.w && y + M.cellH > r.y && y < r.y + r.h);
+    const used = new Set(lay.map((o) => o.c + ',' + o.r));
+    const opts = [];
+    for (const o of lay) {
+      if (o.ic.id === 'recycle' || covered(o.x, o.y)) continue;
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const c = o.c + dc, r = o.r + dr;
+        if (c < 0 || r < 0 || c >= cols || r >= rows || used.has(c + ',' + r)) continue;
+        const x = 8 + c * M.cellW, y = 8 + r * M.cellH;
+        if (covered(x, y) || y + M.cellH > this.H - M.taskH) continue;
+        opts.push({ o, c, r, x, y });
+      }
+    }
+    if (!opts.length) return null;
+    const q = opts[Math.floor(Math.random() * opts.length)];
+    const half = { x: M.cellW / 2, y: 20 };
+    const side = Math.random() < 0.5 ? -30 : this.W + 30;
+    return {
+      ic: q.o.ic, c: q.c, r: q.r, from: [q.o.c, q.o.r],
+      start: { x: side, y: 60 + Math.random() * (this.H - M.taskH - 120) },
+      grab: { x: q.o.x + half.x, y: q.o.y + half.y },
+      drop: { x: q.x + half.x, y: q.y + half.y },
+      exit: { x: side < 0 ? this.W + 30 : -30, y: 40 + Math.random() * (this.H - M.taskH - 80) },
+      off: half,
+    };
+  }
+
+  _startVisitor(plan) {
+    if (this.reduced) {
+      // still version: the icon is simply somewhere else next time you look
+      this._creepMoveIcon(plan);
+      const g = this.creep.cfg.gap;
+      this.creep.next = this.now + (g[0] + Math.random() * (g[1] - g[0])) * 1000;
+      this.sceneDirty = true;
+      return;
+    }
+    this.creep.active = { type: 'visitor', start: this.now, plan, pos: plan.start };
+  }
+
+  _creepMoveIcon(P) {
+    const lay = this._iconLayout();
+    const me = lay.find((o) => o.ic.id === P.ic.id);
+    if (!me || lay.some((o) => o !== me && o.c === P.c && o.r === P.r)) return;
+    me.c = P.c; me.r = P.r;
+    const map = {};
+    for (const o of lay) map[o.ic.id] = [o.c, o.r];
+    this.iconCells[this.phone ? 'p' : 'd'] = map;
+    this._save('icons', this.iconCells);
+  }
+
+  // the other pointer: grey, see-through, a little smaller, and it never clicks anything
+  _drawCreep() {
+    const a = this.creep.active;
+    if (!a || a.type !== 'visitor' || !a.pos) return;
+    const g = this.g;
+    if (a.dragging) {
+      g.globalAlpha = 0.6;
+      this._drawIconCell(a.plan.ic, a.pos.x - a.plan.off.x, a.pos.y - a.plan.off.y, { ghost: true });
+      g.globalAlpha = 1;
+    }
+    const pts = [[0, 0], [0, 15], [4, 11], [7, 18], [9, 17], [6, 10], [11, 10]];
+    const x0 = a.pos.x, y0 = a.pos.y;
+    g.save();
+    g.globalAlpha = 0.55;
+    g.beginPath();
+    pts.forEach(([px, py], i) => { const X = this.X(x0 + px), Y = this.X(y0 + py); if (i) g.lineTo(X, Y); else g.moveTo(X, Y); });
+    g.closePath();
+    g.fillStyle = '#9a9a9a';
+    g.fill();
+    g.lineWidth = Math.max(1, this.k);
+    g.strokeStyle = '#2b2b2b';
+    g.stroke();
+    g.restore();
+  }
+
   _tickMemo(now) {
     const m = this.memo;
     const dt = m.last ? Math.min(1000, Math.max(0, now - m.last)) : 0;
@@ -2970,7 +3162,6 @@ export class ScreenOS {
       case 'dir': case 'ls': {
         P(' Volume in drive C is PBOY');
         P(' Directory of C:\\PROJECTS');
-        P('');
         for (const p of this.PROJECTS) {
           const nm = p.id.toUpperCase().slice(0, 10).padEnd(11, ' ');
           const yr = (p.year || (p.tag === 'new' ? '' : 'ARCH')).padEnd(6, ' ');
@@ -2978,7 +3169,7 @@ export class ScreenOS {
         }
         P('SCHOOL     <DIR>  Old schoolwork', { cd: 'School' });
         if (this.NOVEL) P(this.NOVEL.name, { file: 'novel' });
-        P(`       ${this.PROJECTS.length} project(s)` + (this.NOVEL ? ', 1 file' : ''));
+        P(`       ${this.PROJECTS.length} project(s), 1 folder` + (this.NOVEL ? ', 1 file' : ''));
         if (!this.NOVEL) P('');
         P('Type "open <name>", or click one above.');
         P('');
