@@ -3,6 +3,7 @@ import { OWNER, LINKS, PROJECTS, NOVEL } from "./data.js";
 import { openInNewTab } from "./open.js";
 import { creepyConfig } from "./creepy.js";
 import { audio } from "./audio.js";
+import { lockZoom } from "./zoom.js";
 
 const body = document.body;
 const $ = (id) => document.getElementById(id);
@@ -13,6 +14,8 @@ const mobile = coarse || Math.min(innerWidth, innerHeight) < 600;
 const BOOTED_KEY = "pboy:booted";
 
 let os = null, scene = null, powered = false, lastButton = 0, lastPointerSprite = null;
+
+lockZoom(body);
 
 /* ---------- Plain version ---------- */
 function showPlain(focus = true) {
